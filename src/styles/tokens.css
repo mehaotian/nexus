@@ -10,9 +10,9 @@
   --nx-violet: #b08aff;
   --nx-text: #e2ecf5;
   --nx-muted: #8294a9;
-  --nx-font-display: "Space Grotesk", "Noto Sans SC", system-ui, sans-serif;
-  --nx-font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --nx-font-sans: "Inter", "Noto Sans SC", system-ui, sans-serif;
+  --nx-font-display: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --nx-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --nx-font-sans: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   --nx-radius-btn: 12px;
   --nx-radius-panel: 18px;
   --nx-ease: cubic-bezier(0.22, 1, 0.36, 1);

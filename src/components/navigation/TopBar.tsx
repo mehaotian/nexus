@@ -19,13 +19,13 @@ export function TopBar() {
         <span>NEXUS</span>
       </button>
 
-      <nav className="nav" aria-label="Primary">
-        <button type="button" data-cursor="WORLD" onClick={exitToWorld}>WORLD</button>
-        <button type="button" data-cursor="LABS" aria-pressed={overlay === "labs"} onClick={() => toggleOverlay("labs")}>
-          LABS
+      <nav className="nav" aria-label="主导航">
+        <button type="button" data-cursor="世界" onClick={exitToWorld}>世界</button>
+        <button type="button" data-cursor="实验室" aria-pressed={overlay === "labs"} onClick={() => toggleOverlay("labs")}>
+          实验室
         </button>
-        <button type="button" data-cursor="GALLERY" aria-pressed={overlay === "gallery"} onClick={() => toggleOverlay("gallery")}>
-          GALLERY
+        <button type="button" data-cursor="画廊" aria-pressed={overlay === "gallery"} onClick={() => toggleOverlay("gallery")}>
+          画廊
         </button>
       </nav>
 
@@ -33,9 +33,9 @@ export function TopBar() {
         <button
           type="button"
           className="icon-button"
-          aria-label={soundEnabled ? "Mute sound" : "Enable sound"}
+          aria-label={soundEnabled ? "关闭声音" : "开启声音"}
           aria-pressed={soundEnabled}
-          data-cursor="SOUND"
+          data-cursor="声音"
           onClick={() => {
             if (!soundEnabled) unlockSound();
             toggleSound();
@@ -47,14 +47,14 @@ export function TopBar() {
         <button
           type="button"
           className="icon-button"
-          aria-label="Settings"
+          aria-label="设置"
           aria-pressed={overlay === "settings"}
-          data-cursor="SETTINGS"
+          data-cursor="设置"
           onClick={() => toggleOverlay("settings")}
         >
           <Icon name="settings" />
         </button>
-        <button type="button" className="icon-button" aria-label="Fullscreen" data-cursor="FULLSCREEN" onClick={toggleFullscreen}>
+        <button type="button" className="icon-button" aria-label="全屏" data-cursor="全屏" onClick={toggleFullscreen}>
           <Icon name="fullscreen" />
         </button>
       </div>

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Cursor } from "../components/cursor/Cursor";
 import { LabOverlay } from "../components/labs/LabOverlay";
 import { TopBar } from "../components/navigation/TopBar";
@@ -8,8 +9,9 @@ import { SettingsPanel } from "../components/panels/SettingsPanel";
 import { Aperture } from "../components/stage/Aperture";
 import { DiscoveryIndex } from "../components/stage/DiscoveryIndex";
 import { HeroStage } from "../components/stage/HeroStage";
-import { WorldCanvas } from "../world/WorldCanvas";
 import { Providers } from "./Providers";
+
+const WorldCanvas = lazy(() => import("../world/WorldCanvas"));
 
 /**
  * 页面骨架。画布只有一个，界面层叠在它上面。
@@ -17,7 +19,9 @@ import { Providers } from "./Providers";
 export function App() {
   return (
     <Providers>
-      <WorldCanvas />
+      <Suspense fallback={null}>
+        <WorldCanvas />
+      </Suspense>
       <Aperture />
       <TopBar />
       <main>

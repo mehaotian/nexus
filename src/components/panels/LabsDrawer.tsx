@@ -7,7 +7,7 @@ import { OverlayFrame } from "./OverlayFrame";
  */
 export function LabsDrawer() {
   return (
-    <OverlayFrame id="labs" kicker="INDEX" title="LABS">
+    <OverlayFrame id="labs" kicker="目录" title="实验室">
       <div className="choice-list">
         {LAB_LIST.map((lab) => (
           <button key={lab.id} type="button" className="choice" onClick={() => enterLab(lab.id)}>

@@ -5,10 +5,10 @@ import { OverlayFrame } from "./OverlayFrame";
  */
 export function GalleryPanel() {
   return (
-    <OverlayFrame id="gallery" kicker="ARCHIVE" title="GALLERY">
+    <OverlayFrame id="gallery" kicker="档案" title="画廊">
       <div className="empty-state">
-        <p>NO WORKS YET</p>
-        <span>Pieces generated inside the labs will be kept here.</span>
+        <p>还没有作品</p>
+        <span>实验室里生成的作品会留在这里。</span>
       </div>
     </OverlayFrame>
   );

@@ -1,25 +1,141 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hans">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#080d17" />
-    <title>NEXUS — An Infinite Playground</title>
-    <meta
-      name="description"
-      content="NEXUS is an interactive digital universe of light, matter, motion and imagination."
-    />
+    <title>NEXUS — 数字宇宙</title>
+    <meta name="description" content="NEXUS 是一座由光、物质、运动与想象构成的交互式数字宇宙。" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap"
-      rel="stylesheet"
-    />
+    <style>
+      html, body { margin: 0; background: #080d17; color: #e2ecf5; }
+      #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(520px 320px at 50% 42%, rgba(91, 232, 206, 0.08), transparent 70%),
+          #080d17;
+        transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.7s;
+      }
+      #boot.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
+      .boot-mark { position: absolute; width: 18px; height: 18px; border: 1px solid rgba(226, 236, 245, 0.28); }
+      .boot-mark.tl { top: 28px; left: 28px; border-right: 0; border-bottom: 0; }
+      .boot-mark.tr { top: 28px; right: 28px; border-left: 0; border-bottom: 0; }
+      .boot-mark.bl { bottom: 28px; left: 28px; border-right: 0; border-top: 0; }
+      .boot-mark.br { bottom: 28px; right: 28px; border-left: 0; border-top: 0; }
+      .boot-stage { display: grid; justify-items: center; gap: 28px; }
+      .boot-core { position: relative; width: 220px; height: 220px; }
+      .ring, .core {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        border-radius: 50%;
+        translate: -50% -50%;
+      }
+      .ring-a, .ring-b { border: 1px solid rgba(226, 236, 245, 0.16); }
+      .ring-a { width: 210px; height: 210px; border-color: rgba(91, 232, 206, 0.28); animation: boot-spin 14s linear infinite; }
+      .ring-b { width: 156px; height: 156px; border-style: dashed; animation: boot-spin 9s linear infinite reverse; }
+      .ring-c {
+        width: 108px;
+        height: 108px;
+        background: conic-gradient(from 20deg, transparent 0 68%, #5be8ce 86%, transparent 100%);
+        mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+        animation: boot-spin 2.6s linear infinite;
+      }
+      .ring-d {
+        width: 64px;
+        height: 64px;
+        border: 1px solid rgba(111, 124, 255, 0.45);
+        animation: boot-spin 6.5s linear infinite reverse;
+      }
+      .core {
+        width: 8px;
+        height: 8px;
+        background: #5be8ce;
+        box-shadow: 0 0 18px rgba(91, 232, 206, 0.85);
+        animation: boot-pulse 2.4s ease-in-out infinite;
+      }
+      .boot-copy { width: min(320px, 78vw); display: grid; gap: 12px; text-align: center; }
+      .boot-kicker, .boot-meta {
+        margin: 0;
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-size: 11px;
+        letter-spacing: 0.18em;
+        color: #8294a9;
+      }
+      .boot-kicker { color: #5be8ce; }
+      .boot-title {
+        margin: 0;
+        font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+        font-size: 28px;
+        font-weight: 560;
+        letter-spacing: 0.08em;
+      }
+      .boot-meter { height: 1px; background: rgba(226, 236, 245, 0.14); overflow: hidden; }
+      #boot-bar {
+        display: block;
+        height: 100%;
+        background: #5be8ce;
+        transform: scaleX(0);
+        transform-origin: left center;
+        box-shadow: 0 0 12px rgba(91, 232, 206, 0.7);
+      }
+      .boot-meta { display: flex; justify-content: space-between; }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+      @keyframes boot-pulse { 50% { opacity: 0.35; } }
+      @media (prefers-reduced-motion: reduce) {
+        .ring-a, .ring-b, .ring-c, .ring-d, .core { animation: none; }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot" role="status" aria-live="polite">
+      <i class="boot-mark tl"></i>
+      <i class="boot-mark tr"></i>
+      <i class="boot-mark bl"></i>
+      <i class="boot-mark br"></i>
+      <div class="boot-stage">
+        <div class="boot-core" aria-hidden="true">
+          <span class="ring ring-a"></span>
+          <span class="ring ring-b"></span>
+          <span class="ring ring-c"></span>
+          <span class="ring ring-d"></span>
+          <span class="core"></span>
+        </div>
+        <div class="boot-copy">
+          <p class="boot-kicker">NEXUS / 001</p>
+          <h1 class="boot-title">正在进入数字宇宙</h1>
+          <div class="boot-meter"><i id="boot-bar"></i></div>
+          <p class="boot-meta"><span id="boot-status">建立连接</span><span id="boot-num">00</span></p>
+        </div>
+      </div>
+    </div>
     <div id="root"></div>
+    <script>
+      (function () {
+        var value = 0;
+        var id = window.setInterval(function () {
+          value = Math.min(32, value + 1);
+          var num = document.getElementById("boot-num");
+          var bar = document.getElementById("boot-bar");
+          var status = document.getElementById("boot-status");
+          if (num) num.textContent = String(value).padStart(2, "0");
+          if (bar) bar.style.transform = "scaleX(" + value / 100 + ")";
+          if (status) status.textContent = value < 12 ? "建立连接" : value < 24 ? "校准空间核心" : "装载界面";
+          if (window.__nexusBoot) window.__nexusBoot.value = value;
+          if (value >= 32) window.clearInterval(id);
+        }, 46);
+        window.__nexusBoot = {
+          value: 0,
+          started: performance.now(),
+          stop: function () { window.clearInterval(id); },
+        };
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
 import { useNexusStore } from "../../core/store/useNexusStore";
+import type { QualityTier } from "../../types/nexus";
+
+const TIER_LABEL: Record<QualityTier, string> = { high: "高", medium: "中", low: "低" };
+
+/**
+ * 把画质档位显示成中文。
+ */
+function tierLabel(tier: QualityTier): string {
+  return TIER_LABEL[tier];
+}
 
 /**
  * 首屏文案和系统状态。中央留给后续的空间核心，这里不放装饰性假模型。
@@ -13,26 +23,26 @@ export function HeroStage() {
   return (
     <section className="hero" id="world">
       <div className="hero-copy">
-        <p className="kicker">WELCOME TO NEXUS / 001</p>
+        <p className="kicker">欢迎来到 NEXUS / 001</p>
         <h1>
-          <span>EXPLORE THE</span>
-          <span>UNSEEN DIMENSION.</span>
+          <span>探索</span>
+          <span>未见之境</span>
         </h1>
-        <p className="lede">A living playground of light, matter, motion and imagination.</p>
+        <p className="lede">光、物质、运动与想象，构成一座活的数字游乐场。</p>
       </div>
 
       <div className="hero-status">
         <p>
           <i className="status-dot" />
-          SYSTEM {paused ? "PAUSED" : "ONLINE"}
+          系统{paused ? "已暂停" : "在线"}
         </p>
         <p>{clock}</p>
-        <p>{tier.toUpperCase()} · {fps} FPS</p>
+        <p>{tierLabel(tier)} · {fps} 帧</p>
       </div>
 
       <div className="hero-hint">
-        <p>CANVAS ONLINE</p>
-        <p>SCROLL TO EXPLORE · KEYS 1–6</p>
+        <p>画布已连接</p>
+        <p>向下滚动探索 · 按键 1–6</p>
       </div>
     </section>
   );

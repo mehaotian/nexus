@@ -8,12 +8,12 @@ export function DiscoveryIndex() {
   return (
     <section className="discovery" id="discovery" aria-labelledby="discovery-title">
       <div className="discovery-head">
-        <p className="kicker">02 — DISCOVERY</p>
-        <h2 id="discovery-title">SIX LABORATORIES</h2>
+        <p className="kicker">02 — 探索</p>
+        <h2 id="discovery-title">六个实验室</h2>
       </div>
       <div className="index-list">
         {LAB_LIST.map((lab) => (
-          <button key={lab.id} type="button" className="index-row" data-cursor="ENTER" onClick={() => enterLab(lab.id)}>
+          <button key={lab.id} type="button" className="index-row" data-cursor="进入" onClick={() => enterLab(lab.id)}>
             <span className="index-no">{lab.index}</span>
             <span className="index-copy">
               <strong>{lab.name}</strong>

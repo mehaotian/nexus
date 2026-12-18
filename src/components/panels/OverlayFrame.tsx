@@ -25,7 +25,7 @@ export function OverlayFrame({ id, kicker, title, children }: OverlayFrameProps)
     <AnimatePresence>
       {open ? (
         <motion.div className="overlay" role="presentation" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transition}>
-          <button className="overlay-backdrop" type="button" aria-label="Close" onClick={close} />
+          <button className="overlay-backdrop" type="button" aria-label="关闭" onClick={close} />
           <motion.section
             className="overlay-panel"
             role="dialog"
@@ -41,7 +41,7 @@ export function OverlayFrame({ id, kicker, title, children }: OverlayFrameProps)
                 <p className="kicker">{kicker}</p>
                 <h2>{title}</h2>
               </div>
-              <button className="icon-button" type="button" aria-label="Close panel" onClick={close}>
+              <button className="icon-button" type="button" aria-label="关闭面板" onClick={close}>
                 <Icon name="close" />
               </button>
             </header>
