@@ -5,11 +5,12 @@ import { ACESFilmicToneMapping, type WebGLRenderer } from "three";
 import { advanceBoot, dismissBoot } from "../boot";
 import { pixelRatioFor } from "../core/performance/tier";
 import { useNexusStore } from "../core/store/useNexusStore";
+import { ExportBridge } from "./ExportBridge";
 import { Grade } from "./post/Grade";
 import { WorldManager } from "./WorldManager";
 
 /**
- * 全站唯一的 WebGL 画布。开启绘制缓冲保留以支持实时高清画廊快照，并监听上下文丢失自动恢复。
+ * 全站唯一的 WebGL 画布。支持画廊快照与原生 2K/4K/8K 分块超清导出，并监听上下文丢失自动恢复。
  */
 export default function WorldCanvas() {
   const tier = useNexusStore((state) => state.resolvedTier);
@@ -20,7 +21,7 @@ export default function WorldCanvas() {
   const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    advanceBoot(76, "初始化量子渲染管线");
+    advanceBoot(76, "初始化光学渲染管线");
   }, []);
 
   useEffect(() => {
@@ -63,9 +64,10 @@ export default function WorldCanvas() {
           dismissBoot();
         }}
       >
-        <color attach="background" args={["#050811"]} />
-        <fogExp2 attach="fog" args={["#050811", 0.036]} />
-        <PerspectiveCamera makeDefault position={[0, 0, 7.6]} fov={40} near={0.1} far={120} />
+        <color attach="background" args={["#04060b"]} />
+        <fogExp2 attach="fog" args={["#04060b", 0.032]} />
+        <PerspectiveCamera makeDefault position={[0, 0, 7.6]} fov={38} near={0.1} far={120} />
+        <ExportBridge />
         <WorldManager />
         <Grade />
       </Canvas>
@@ -83,9 +85,9 @@ export default function WorldCanvas() {
 }
 
 /**
- * 设定渲染器的胶片色调映射与曝光，确保高光泛光与暗部层次统一。
+ * 设定渲染器的胶片色调映射与克制曝光，让暗部黑曜材质深邃且高光如胶片般锐利。
  */
 function prepareRenderer(gl: WebGLRenderer): void {
   gl.toneMapping = ACESFilmicToneMapping;
-  gl.toneMappingExposure = 1.12;
+  gl.toneMappingExposure = 1.04;
 }

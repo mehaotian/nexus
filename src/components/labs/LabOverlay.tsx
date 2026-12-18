@@ -1,6 +1,12 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { playHover, playTick } from "../../core/audio/sound";
+import { playHover, playSnapshot, playTick } from "../../core/audio/sound";
 import { useGalleryStore } from "../../core/gallery/galleryStore";
+import {
+  EXPORT_SPECS,
+  type ExportPreset,
+  isUltraExporting,
+  renderUltraHdPng,
+} from "../../core/gallery/ultraExport";
 import { captureLabSnapshot, enterLab, exitToWorld } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST, LAB_REGISTRY } from "../../labs/registry";
@@ -16,8 +22,18 @@ const SHORT_LAB_NAMES: Record<LabId, string> = {
   audio: "声音",
 };
 
+const EXPORT_PRESETS: readonly ExportPreset[] = ["2k", "4k", "8k"];
+
+type LabExportState = {
+  preset: ExportPreset;
+  phase: "rendering" | "done" | "error";
+  done: number;
+  total: number;
+  message?: string;
+};
+
 /**
- * 科幻实验室交互控制台：左上悬浮头标与操作提示、左下六舱微导航瞬移、右下可折叠切角参数与快照控制台。
+ * 极透磨砂实验室控制台：左上极简实验标头与操作提示，左下六舱微导航，右下可折叠参数与 2K/4K/8K 原生超清导出控制台。
  */
 export function LabOverlay() {
   const viewMode = useNexusStore((state) => state.viewMode);
@@ -32,12 +48,14 @@ export function LabOverlay() {
   const lastSavedAt = useGalleryStore((state) => state.lastSavedAt);
 
   const [collapsed, setCollapsed] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches,
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches,
   );
   const [pulsing, setPulsing] = useState(false);
   const [shutter, setShutter] = useState(false);
   const [toastVisible, setToastVisible] = useState(false);
+  const [exportState, setExportState] = useState<LabExportState | null>(null);
   const prevSavedRef = useRef(lastSavedAt);
+  const exportTimerRef = useRef<number>(0);
 
   // 响应点击按钮或按 S 键触发的快照保存，给出快门闪光与轻提示
   useEffect(() => {
@@ -52,6 +70,12 @@ export function LabOverlay() {
       window.clearTimeout(toastTimer);
     };
   }, [lastSavedAt]);
+
+  useEffect(() => {
+    return () => {
+      if (exportTimerRef.current) window.clearTimeout(exportTimerRef.current);
+    };
+  }, []);
 
   if (viewMode !== "lab" || !activeLab || !params) return null;
   const lab = LAB_REGISTRY[activeLab];
@@ -71,17 +95,53 @@ export function LabOverlay() {
   };
 
   /**
-   * 定格当前三维画面与实验参数并写入画廊。
+   * 定格当前三维画面与实验参数并写入画廊档案。
    */
   const handleSnapshot = () => {
     captureLabSnapshot();
   };
 
+  /**
+   * 调用原生分块超清导出引擎，将当前实验实时画面输出为 2K / 4K / 8K 无损 PNG。
+   */
+  const handleUltraExport = async (preset: ExportPreset) => {
+    if (isUltraExporting()) return;
+    if (exportTimerRef.current) {
+      window.clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = 0;
+    }
+
+    const spec = EXPORT_SPECS[preset];
+    const totalTiles = spec.tiles * spec.tiles;
+    setToastVisible(false);
+    setExportState({ preset, phase: "rendering", done: 0, total: totalTiles });
+    playTick("mid");
+
+    try {
+      await renderUltraHdPng(preset, `nexus-${activeLab}`, (done, total) => {
+        setExportState({ preset, phase: "rendering", done, total });
+      });
+      playSnapshot();
+      setShutter(true);
+      window.setTimeout(() => setShutter(false), 260);
+      setExportState({ preset, phase: "done", done: totalTiles, total: totalTiles });
+      exportTimerRef.current = window.setTimeout(() => setExportState(null), 3200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "超清导出失败";
+      setExportState({ preset, phase: "error", done: 0, total: totalTiles, message: msg });
+      exportTimerRef.current = window.setTimeout(() => setExportState(null), 3600);
+    }
+  };
+
+  const isRendering = exportState?.phase === "rendering";
+
   return (
     <section className="lab-overlay" aria-label={lab.name} style={themeStyle}>
       {shutter ? <div className="shutter-flash" aria-hidden="true" /> : null}
 
-      {toastVisible ? (
+      {exportState ? <LabExportPill state={exportState} /> : null}
+
+      {toastVisible && !exportState ? (
         <div className="snapshot-toast" role="status" aria-live="polite">
           <i className="snapshot-toast-dot" aria-hidden="true" />
           <span>已定格快照并保存参数至画廊</span>
@@ -141,7 +201,7 @@ export function LabOverlay() {
           <div className="lab-panel-head">
             <span className="lab-panel-title">
               <i className="lab-live-dot" aria-hidden="true" />
-              <span>CONSOLE // {lab.milestone}</span>
+              <span>{lab.milestone}</span>
             </span>
             <button
               type="button"
@@ -214,12 +274,43 @@ export function LabOverlay() {
                 <button
                   type="button"
                   className="lab-snap-btn"
-                  data-cursor="定格快照"
+                  data-cursor="存画廊"
                   title="定格快照并存入画廊 (快捷键 S)"
+                  onPointerEnter={playHover}
                   onClick={handleSnapshot}
                 >
-                  <span>◎ 快照</span>
+                  <span>◎ 存画廊 (S)</span>
                 </button>
+              </div>
+
+              <div className="lab-export-block" role="group" aria-label="超清无损 PNG 导出">
+                <div className="lab-export-head">
+                  <span>超清无损导出</span>
+                  <span>原生分块渲染 PNG</span>
+                </div>
+                <div className="lab-export-group">
+                  {EXPORT_PRESETS.map((preset) => {
+                    const spec = EXPORT_SPECS[preset];
+                    const busy = isRendering && exportState?.preset === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={busy ? "lab-export-btn is-busy" : "lab-export-btn"}
+                        disabled={isRendering}
+                        data-cursor={`导出 ${spec.label}`}
+                        title={`导出原生 ${spec.label} 无损 PNG (${spec.width}×${spec.height})`}
+                        onPointerEnter={playHover}
+                        onClick={() => void handleUltraExport(preset)}
+                      >
+                        <strong>{spec.label}</strong>
+                        <span>
+                          {spec.width}×{spec.height}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="lab-actions">
@@ -231,7 +322,7 @@ export function LabOverlay() {
                     playTick("low");
                   }}
                 >
-                  重置
+                  重置参数
                 </button>
                 <button type="button" className="is-exit" data-cursor="返回" onClick={exitToWorld}>
                   返回世界 (ESC)
@@ -242,5 +333,45 @@ export function LabOverlay() {
         </aside>
       </div>
     </section>
+  );
+}
+
+/**
+ * 渲染实验室顶部的原生 2K / 4K / 8K 分块渲染实时进度浮窗。
+ */
+function LabExportPill({ state }: { state: LabExportState }) {
+  const spec = EXPORT_SPECS[state.preset];
+  const ratio = state.total > 0 ? Math.min(1, state.done / state.total) : 0;
+
+  return (
+    <div className="ultra-progress-pill" role="status" aria-live="polite">
+      <div className="ultra-progress-row">
+        <i
+          className={
+            state.phase === "error"
+              ? "ultra-progress-dot is-error"
+              : state.phase === "done"
+                ? "ultra-progress-dot is-done"
+                : "ultra-progress-dot"
+          }
+          aria-hidden="true"
+        />
+        <span>
+          {state.phase === "rendering"
+            ? `正在分块超清渲染 ${spec.label} (${spec.width}×${spec.height}) · ${state.done} / ${state.total}`
+            : state.phase === "done"
+              ? `已导出 ${spec.label} 原生无损 PNG (${spec.width}×${spec.height})`
+              : state.message ?? "超清导出失败"}
+        </span>
+      </div>
+      {state.phase === "rendering" ? (
+        <div className="ultra-progress-track">
+          <span
+            className="ultra-progress-fill"
+            style={{ transform: `scaleX(${ratio.toFixed(4)})` }}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }

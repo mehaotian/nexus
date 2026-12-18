@@ -1,10 +1,11 @@
 import type { CSSProperties } from "react";
+import { playHover } from "../../core/audio/sound";
 import { enterLab } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST } from "../../labs/registry";
 
 /**
- * 悬浮非对称全息实验舱矩阵：桌面端左右错落悬浮在三维空间雕塑两侧，留出中央纵深视界并实时响应悬停共振。
+ * 极简美术馆展签式探索通道：左右错落排布并保留中央三维雕塑纵深走廊，悬停双向触发空间共振与极透雾层，点击直达实验舱。
  */
 export function DiscoveryIndex() {
   const hoveredLab = useNexusStore((state) => state.hoveredLab);
@@ -13,10 +14,10 @@ export function DiscoveryIndex() {
   return (
     <section className="discovery" id="discovery" aria-labelledby="discovery-title">
       <div className="discovery-head">
-        <p className="kicker">SECTOR 002 // HOLOGRAPHIC MATRIX</p>
+        <p className="kicker">02 / EXHIBITION CHAMBERS</p>
         <div className="discovery-title-row">
-          <h2 id="discovery-title">六大实验舱</h2>
-          <p className="discovery-sub">悬停触发三维空间共振 · 点击直接跃迁进入实时实验空间</p>
+          <h2 id="discovery-title">六大实验室</h2>
+          <p className="discovery-sub">悬停唤醒空间共振 · 点击步入实时三维实验空间</p>
         </div>
       </div>
 
@@ -32,36 +33,35 @@ export function DiscoveryIndex() {
             <button
               key={lab.id}
               type="button"
-              className={isHot ? "chamber-card is-hot" : "chamber-card"}
+              className={isHot ? "chamber-placard is-hot" : "chamber-placard"}
               style={style}
-              data-cursor="跃迁进入"
-              onPointerEnter={() => setHoveredLab(lab.id)}
+              data-cursor={`进入 · ${lab.name}`}
+              onPointerEnter={() => {
+                setHoveredLab(lab.id);
+                playHover();
+              }}
               onPointerLeave={() => setHoveredLab(null)}
               onClick={() => enterLab(lab.id)}
             >
-              <span className="chamber-beam" aria-hidden="true" />
-              <div className="chamber-top">
-                <span className="chamber-no">{lab.index}</span>
-                <span className="chamber-code">{lab.code}</span>
-                <span className="chamber-key">[{lab.shortcut}]</span>
+              <span className="placard-beam" aria-hidden="true" />
+              <div className="placard-top">
+                <span className="placard-no">{lab.index}</span>
+                <span className="placard-arrow" aria-hidden="true">
+                  ↗
+                </span>
               </div>
 
-              <div className="chamber-body">
+              <div className="placard-body">
                 <h3>{lab.name}</h3>
                 <p>{lab.tagline}</p>
               </div>
 
-              <div className="chamber-modes" aria-label="子模式">
+              <div className="placard-tags" aria-label="实验模式">
                 {lab.modes.map((mode) => (
-                  <span key={mode} className="chamber-mode-tag">
+                  <span key={mode} className="placard-tag">
                     {mode}
                   </span>
                 ))}
-              </div>
-
-              <div className="chamber-foot">
-                <span className="chamber-milestone">{lab.milestone}</span>
-                <span className="chamber-enter">进入舱室 ↗</span>
               </div>
             </button>
           );

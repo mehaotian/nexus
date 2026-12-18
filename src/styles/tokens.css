@@ -1,25 +1,44 @@
 :root {
-  --nx-void: #050811;
-  --nx-space: #080e1a;
-  --nx-surface: #0e182b;
-  --nx-surface-glass: rgba(8, 14, 26, 0.56);
-  --nx-surface-glass-strong: rgba(8, 14, 26, 0.8);
-  --nx-border: rgba(164, 206, 255, 0.16);
-  --nx-border-faint: rgba(164, 206, 255, 0.08);
-  --nx-border-strong: rgba(56, 248, 212, 0.5);
-  --nx-accent: #38f8d4;
-  --nx-cyan: #38f8d4;
-  --nx-electric: #5d8bff;
-  --nx-violet: #b884ff;
-  --nx-text: #eaf3ff;
-  --nx-text-soft: #b8c9e0;
-  --nx-muted: #7b90ad;
-  --nx-font-display: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  /* 深空黑曜基底 */
+  --nx-void: #04060b;
+  --nx-space: #070a13;
+  --nx-surface: #0d111d;
+
+  /* 极透磨砂玻璃与发丝边 */
+  --nx-surface-glass: rgba(10, 13, 22, 0.42);
+  --nx-surface-glass-hover: rgba(16, 20, 34, 0.54);
+  --nx-surface-glass-strong: rgba(10, 13, 22, 0.76);
+  --nx-blur: blur(22px);
+  --nx-border: rgba(238, 243, 250, 0.11);
+  --nx-border-faint: rgba(238, 243, 250, 0.06);
+  --nx-border-strong: rgba(232, 196, 142, 0.46);
+
+  /* 黑曜石 × 香槟金 × 铂金白 × 深空靛紫 */
+  --nx-accent: #e8c48e;
+  --nx-gold: #e8c48e;
+  --nx-gold-bright: #f6dfc0;
+  --nx-gold-soft: rgba(232, 196, 142, 0.16);
+  --nx-platinum: #eef3fa;
+  --nx-indigo: #7b78ff;
+  --nx-cyan: #e8c48e;
+  --nx-electric: #7b78ff;
+  --nx-violet: #a799ff;
+
+  /* 文字色阶 */
+  --nx-text: #eef3fa;
+  --nx-text-soft: #c5cedc;
+  --nx-muted: #8b95a8;
+
+  /* 字体族 */
+  --nx-font-display: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --nx-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --nx-font-sans: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-  --nx-cut-xs: 7px;
-  --nx-cut-sm: 10px;
-  --nx-cut-md: 14px;
-  --nx-cut-lg: 18px;
+  --nx-font-sans: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+
+  /* 建筑级圆角与缓动 */
+  --nx-radius-xs: 6px;
+  --nx-radius-sm: 10px;
+  --nx-radius-md: 16px;
+  --nx-radius-lg: 22px;
+  --nx-radius-pill: 999px;
   --nx-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }

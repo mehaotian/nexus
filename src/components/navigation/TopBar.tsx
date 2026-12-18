@@ -2,27 +2,16 @@ import { playHover, playTick, unlockSound } from "../../core/audio/sound";
 import { useGalleryStore } from "../../core/gallery/galleryStore";
 import { exitToWorld, toggleFullscreen } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
-import type { QualityTier } from "../../types/nexus";
 import { Icon } from "./icons";
 
-const TIER_LABEL: Record<QualityTier, string> = { high: "高画质", medium: "中画质", low: "低画质" };
-
 /**
- * 将渲染画质档位转换为紧凑中文标签。
- */
-function formatTier(tier: QualityTier): string {
-  return TIER_LABEL[tier];
-}
-
-/**
- * 左右非对称悬浮驾驶舱顶栏：左侧切角品牌与实时遥测胶囊，中央轨道切换舱，右侧功能微胶囊。
+ * 极简无框建筑级顶栏：左上开放式字标与呼吸帧率，中央香槟金光丝导航，右上悬浮透明图标行。
  */
 export function TopBar() {
   const viewMode = useNexusStore((state) => state.viewMode);
   const overlay = useNexusStore((state) => state.activeOverlay);
   const soundEnabled = useNexusStore((state) => state.soundEnabled);
   const fps = useNexusStore((state) => state.fps);
-  const tier = useNexusStore((state) => state.resolvedTier);
   const paused = useNexusStore((state) => state.paused);
   const toggleOverlay = useNexusStore((state) => state.toggleOverlay);
   const toggleSound = useNexusStore((state) => state.toggleSound);
@@ -34,35 +23,37 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <div className="brand-pod">
-        <button className="brand" type="button" data-cursor="世界" onPointerEnter={playHover} onClick={exitToWorld}>
-          <span className="brand-mark" aria-hidden="true" />
+      <div className="topbar-brand-group">
+        <button
+          className="brand"
+          type="button"
+          data-cursor="世界"
+          onPointerEnter={playHover}
+          onClick={exitToWorld}
+        >
           <span className="brand-name">NEXUS</span>
         </button>
-        <span className="pod-divider" aria-hidden="true" />
-        <div className="telemetry-chip" aria-label="系统实时状态">
+        <div className="telemetry-whisper" aria-label="系统实时状态">
           <i className={paused ? "status-dot is-paused" : "status-dot"} aria-hidden="true" />
           <span className="telemetry-fps">{fps} FPS</span>
-          <span className="telemetry-sep" aria-hidden="true">/</span>
-          <span className="telemetry-tier">{formatTier(tier)}</span>
         </div>
       </div>
 
-      <nav className="orbit-dock" aria-label="主轨道导航">
+      <nav className="nav-rail" aria-label="主导航">
         <button
           type="button"
-          className="orbit-tab"
+          className="nav-link"
           data-cursor="世界"
           aria-pressed={worldActive}
           onPointerEnter={playHover}
           onClick={exitToWorld}
         >
-          <span className="orbit-idx">01</span>
           <span>世界</span>
         </button>
+        <span className="nav-sep" aria-hidden="true" />
         <button
           type="button"
-          className="orbit-tab"
+          className="nav-link"
           data-cursor="实验室"
           aria-pressed={labsActive}
           onPointerEnter={playHover}
@@ -71,12 +62,12 @@ export function TopBar() {
             playTick("mid");
           }}
         >
-          <span className="orbit-idx">02</span>
           <span>实验室</span>
         </button>
+        <span className="nav-sep" aria-hidden="true" />
         <button
           type="button"
-          className="orbit-tab"
+          className="nav-link"
           data-cursor="画廊"
           aria-pressed={galleryActive}
           onPointerEnter={playHover}
@@ -85,13 +76,12 @@ export function TopBar() {
             playTick("mid");
           }}
         >
-          <span className="orbit-idx">03</span>
           <span>画廊</span>
-          {galleryCount > 0 ? <span className="orbit-badge">{galleryCount}</span> : null}
+          {galleryCount > 0 ? <span className="nav-count">{galleryCount}</span> : null}
         </button>
       </nav>
 
-      <div className="tools-pod">
+      <div className="topbar-tools">
         <button
           type="button"
           className={soundEnabled ? "icon-button is-active" : "icon-button"}

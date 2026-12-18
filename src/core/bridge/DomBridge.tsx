@@ -4,7 +4,7 @@ import { useReducedMotion } from "../performance/PerformanceManager";
 import { useNexusStore } from "../store/useNexusStore";
 
 /**
- * 把全局状态同步到文档节点，供样式和无头验收读取。
+ * 把全局状态同步到文档节点，主世界采用香槟金主题色，进入实验舱后切换为实验专属色。
  */
 export function DomBridge() {
   const viewMode = useNexusStore((state) => state.viewMode);
@@ -15,7 +15,7 @@ export function DomBridge() {
   const reduced = useReducedMotion();
 
   useEffect(() => {
-    const accent = activeLab ? LAB_REGISTRY[activeLab].accent : "#5BE8CE";
+    const accent = activeLab ? LAB_REGISTRY[activeLab].accent : "#E8C48E";
     document.documentElement.style.setProperty("--nx-accent", accent);
     document.body.dataset.view = viewMode;
     document.body.dataset.scene = activeLab ?? "world";
