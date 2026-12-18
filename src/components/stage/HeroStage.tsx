@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { playHover, playTick } from "../../core/audio/sound";
-import { enterLab } from "../../core/shortcuts/useShortcuts";
+import { enterLab, preloadLab } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST } from "../../labs/registry";
 import type { CoreVariant, LabId } from "../../types/nexus";
@@ -31,14 +31,14 @@ export function HeroStage() {
   const clock = useClock();
   const railRef = useRef<HTMLElement>(null);
 
-  // 向下滚动离开首屏时平滑淡出右侧星轨索引，杜绝其上滑经过顶栏右侧图标区产生重叠
+  // 向下滚动离开首屏时平滑淡出右侧星轨索引，绝不写入内联 visibility 以免覆盖 .world-stage.is-hidden
   useEffect(() => {
     const syncRail = () => {
       const el = railRef.current;
       if (!el) return;
       const alpha = Math.max(0, Math.min(1, 1 - window.scrollY / 220));
-      el.style.opacity = alpha.toFixed(3);
-      el.style.visibility = alpha < 0.02 ? "hidden" : "visible";
+      el.style.setProperty("--rail-alpha", alpha.toFixed(3));
+      el.classList.toggle("is-scrolled-out", alpha < 0.02);
     };
     syncRail();
     window.addEventListener("scroll", syncRail, { passive: true });
@@ -102,6 +102,7 @@ export function HeroStage() {
               data-cursor={`进入 · ${lab.name}`}
               onPointerEnter={() => {
                 setHoveredLab(lab.id);
+                preloadLab(lab.id);
                 playHover();
               }}
               onPointerLeave={() => setHoveredLab(null)}

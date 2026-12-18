@@ -1,12 +1,19 @@
 import { useEffect } from "react";
-import { LAB_REGISTRY, labByShortcut } from "../../labs/registry";
+import { LAB_REGISTRY, labByShortcut, loadLabScene } from "../../labs/registry";
 import type { LabId, LabParams } from "../../types/nexus";
 import { playSnapshot, playTick, playWarp, unlockSound } from "../audio/sound";
 import { useGalleryStore } from "../gallery/galleryStore";
 import { reducedMotionNow, useNexusStore } from "../store/useNexusStore";
-import { type WarpDirection, useWarpStore } from "../store/useWarpStore";
+import { type WarpDirection, useWarpStore, warpSignal } from "../store/useWarpStore";
 
 let warpTicket = 0;
+
+/**
+ * 悬停任意实验室入口时静默预加载并缓存目标实验舱组件，确保点击切舱时同步零空帧融合。
+ */
+export function preloadLab(id: LabId): void {
+  void loadLabScene(id).catch(() => undefined);
+}
 
 /**
  * 等待指定毫秒数。
@@ -16,7 +23,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * 等待连续数个浏览器动画帧，确保新实验室的 WebGL 着色器编译与首帧渲染完成后再揭开跃迁光幕。
+ * 等待连续数个浏览器动画帧，确保新实验室完成挂载与首帧 WebGL 绘制后再启动着陆减速。
  */
 async function waitRenderFrames(count: number): Promise<void> {
   for (let i = 0; i < count; i += 1) {
@@ -25,10 +32,19 @@ async function waitRenderFrames(count: number): Promise<void> {
 }
 
 /**
- * 执行带真实预加载同步的星际跃迁转场：先加速进入跃迁隧道，待目标场景模块加载并渲染首帧后再丝滑减速揭幕。
+ * 驱动与 WebGL 实时内容深度融合的三维空间跃迁：
+ * 1. in：旧三维场景连同相机真实俯冲推进（FOV 推拉 + 纵深穿梭 + 体积光流涌现），并行预加载目标舱；
+ * 2. hold：在光学辉光峰值完成场景无缝交接并等待新场景首帧就绪；
+ * 3. out：目标实验室实体从深空景深中平滑减速飞入焦点，光流自然融散。
  */
 async function runWarpTransition(
-  payload: { code: string; label: string; accent: string; direction: WarpDirection },
+  payload: {
+    code: string;
+    label: string;
+    accent: string;
+    secondaryAccent: string;
+    direction: WarpDirection;
+  },
   preload: (() => Promise<unknown>) | null,
   commit: () => void,
 ): Promise<void> {
@@ -45,22 +61,23 @@ async function runWarpTransition(
 
   useWarpStore.getState().startWarp(payload);
 
-  // 跃迁加速阶段与目标实验室代码包预加载并行执行
+  // 离场俯冲期与目标模块预加载并行，通常在俯冲到达峰值前模块已就绪
   const preloadPromise = preload ? preload().catch(() => undefined) : Promise.resolve();
-  await sleep(240);
+  await sleep(300);
   if (ticket !== warpTicket) return;
 
   useWarpStore.getState().setPhase("hold");
   await preloadPromise;
   if (ticket !== warpTicket) return;
 
-  // 在完全遮蔽的跃迁峰值切换场景，并等待新场景完成挂载与首帧绘制
+  // 在辉光交接峰值切入新场景，并让新场景立刻处于纵深着陆初始位（stage = +1）
+  warpSignal.stage = 1;
   commit();
-  await waitRenderFrames(4);
+  await waitRenderFrames(2);
   if (ticket !== warpTicket) return;
 
   useWarpStore.getState().setPhase("out");
-  await sleep(360);
+  await sleep(520);
   if (ticket !== warpTicket) return;
 
   useWarpStore.getState().setPhase("idle");
@@ -92,8 +109,9 @@ export function exitToWorld(): void {
   void runWarpTransition(
     {
       code: "SECTOR 001 // ORBITAL CORE",
-      label: "返回主世界空间",
+      label: "主世界空间",
       accent: "#E8C48E",
+      secondaryAccent: "#7B78FF",
       direction: "out",
     },
     null,
@@ -105,7 +123,7 @@ export function exitToWorld(): void {
 }
 
 /**
- * 进入一个实验室：预加载对应实验包，在星际跃迁隧道峰值完成切换，绝不闪现首页。
+ * 进入一个实验室：以真实三维相机空间穿梭融合切入目标实验舱。
  */
 export function enterLab(id: LabId): void {
   const state = useNexusStore.getState();
@@ -121,11 +139,12 @@ export function enterLab(id: LabId): void {
   void runWarpTransition(
     {
       code: `${lab.index} ${lab.code}`,
-      label: `跃迁至 · ${lab.name}`,
+      label: lab.name,
       accent: lab.accent,
+      secondaryAccent: lab.secondaryAccent,
       direction,
     },
-    () => lab.loadScene(),
+    () => loadLabScene(id),
     () => {
       useNexusStore.getState().enterLab(id);
     },
@@ -133,7 +152,7 @@ export function enterLab(id: LabId): void {
 }
 
 /**
- * 从画廊作品直接还原对应实验室的子模式与全部参数，并跃迁进入。
+ * 从画廊作品直接还原对应实验室的子模式与全部参数，并空间穿梭进入。
  */
 export function restoreLabSnapshot(id: LabId, modeIndex: number, params: LabParams): void {
   const store = useNexusStore.getState();

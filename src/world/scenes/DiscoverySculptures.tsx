@@ -15,7 +15,7 @@ import {
 import { playHover } from "../../core/audio/sound";
 import { useReducedMotion } from "../../core/performance/PerformanceManager";
 import { worldScroll } from "../../core/scroll/scrollState";
-import { enterLab } from "../../core/shortcuts/useShortcuts";
+import { enterLab, preloadLab } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST, type LabDefinition } from "../../labs/registry";
 import type { LabId, QualityTier } from "../../types/nexus";
@@ -722,6 +722,7 @@ function SculpturePod({ lab, index, tier, reduced }: SculpturePodProps) {
     const store = useNexusStore.getState();
     if (store.hoveredLab !== lab.id) {
       store.setHoveredLab(lab.id);
+      preloadLab(lab.id);
       playHover();
     }
     document.body.style.cursor = "pointer";

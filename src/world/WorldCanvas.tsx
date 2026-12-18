@@ -7,6 +7,7 @@ import { pixelRatioFor } from "../core/performance/tier";
 import { useNexusStore } from "../core/store/useNexusStore";
 import { ExportBridge } from "./ExportBridge";
 import { Grade } from "./post/Grade";
+import { WarpRig3D } from "./WarpRig3D";
 import { WorldManager } from "./WorldManager";
 
 /**
@@ -69,6 +70,7 @@ export default function WorldCanvas() {
         <PerspectiveCamera makeDefault position={[0, 0, 7.6]} fov={38} near={0.1} far={120} />
         <ExportBridge />
         <WorldManager />
+        <WarpRig3D />
         <Grade />
       </Canvas>
 

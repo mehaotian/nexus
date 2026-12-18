@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { playHover } from "../../core/audio/sound";
-import { enterLab } from "../../core/shortcuts/useShortcuts";
+import { enterLab, preloadLab } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST } from "../../labs/registry";
 
@@ -38,6 +38,7 @@ export function DiscoveryIndex() {
               data-cursor={`进入 · ${lab.name}`}
               onPointerEnter={() => {
                 setHoveredLab(lab.id);
+                preloadLab(lab.id);
                 playHover();
               }}
               onPointerLeave={() => setHoveredLab(null)}

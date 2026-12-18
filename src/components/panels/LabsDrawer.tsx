@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { enterLab } from "../../core/shortcuts/useShortcuts";
+import { enterLab, preloadLab } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST } from "../../labs/registry";
 import { OverlayFrame } from "./OverlayFrame";
@@ -28,7 +28,10 @@ export function LabsDrawer() {
               className={current ? "choice is-current" : "choice"}
               style={style}
               data-cursor="跃迁"
-              onPointerEnter={() => setHoveredLab(lab.id)}
+              onPointerEnter={() => {
+                setHoveredLab(lab.id);
+                preloadLab(lab.id);
+              }}
               onPointerLeave={() => setHoveredLab(null)}
               onClick={() => enterLab(lab.id)}
             >

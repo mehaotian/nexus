@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { playHover, playTick } from "../../core/audio/sound";
 import { useGalleryStore } from "../../core/gallery/galleryStore";
-import { captureLabSnapshot, enterLab, exitToWorld } from "../../core/shortcuts/useShortcuts";
+import { captureLabSnapshot, enterLab, exitToWorld, preloadLab } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST, LAB_REGISTRY } from "../../labs/registry";
 import type { LabId } from "../../types/nexus";
@@ -125,7 +125,10 @@ export function LabOverlay() {
                 style={itemStyle}
                 aria-current={current ? "page" : undefined}
                 data-cursor={item.name}
-                onPointerEnter={playHover}
+                onPointerEnter={() => {
+                  preloadLab(item.id);
+                  playHover();
+                }}
                 onClick={() => {
                   if (!current) enterLab(item.id);
                 }}

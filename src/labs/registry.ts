@@ -136,6 +136,42 @@ export const LAB_REGISTRY: Record<LabId, LabDefinition> = LAB_LIST.reduce(
   {} as Record<LabId, LabDefinition>,
 );
 
+const resolvedSceneCache: Partial<Record<LabId, ComponentType>> = {};
+const inflightSceneLoads: Partial<Record<LabId, Promise<ComponentType>>> = {};
+
+/**
+ * 同步读取已完成预加载的实验室组件；若已缓存则可直接同步渲染，杜绝切舱时的 Suspense 空帧闪烁。
+ */
+export function getLoadedLabScene(id: LabId): ComponentType | null {
+  return resolvedSceneCache[id] ?? null;
+}
+
+/**
+ * 异步预加载并缓存目标实验室组件，支持悬停预热与跃迁同步等待。
+ */
+export function loadLabScene(id: LabId): Promise<ComponentType> {
+  const cached = resolvedSceneCache[id];
+  if (cached) return Promise.resolve(cached);
+
+  const pending = inflightSceneLoads[id];
+  if (pending) return pending;
+
+  const task = LAB_REGISTRY[id]
+    .loadScene()
+    .then((mod) => {
+      resolvedSceneCache[id] = mod.default;
+      delete inflightSceneLoads[id];
+      return mod.default;
+    })
+    .catch((err) => {
+      delete inflightSceneLoads[id];
+      throw err;
+    });
+
+  inflightSceneLoads[id] = task;
+  return task;
+}
+
 /**
  * 按快捷键序号找到实验室。
  */

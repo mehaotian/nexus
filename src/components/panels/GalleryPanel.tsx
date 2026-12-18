@@ -10,7 +10,7 @@ import {
 } from "../../core/gallery/ultraExport";
 import { enterLab, restoreLabSnapshot } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
-import { LAB_REGISTRY } from "../../labs/registry";
+import { loadLabScene } from "../../labs/registry";
 import type { LabId } from "../../types/nexus";
 import { OverlayFrame } from "./OverlayFrame";
 
@@ -55,7 +55,7 @@ async function prepareLabForExport(item: GalleryItem): Promise<void> {
   store.setLabParam(item.labId, "detail", item.params.detail);
 
   if (!alreadyInLab) {
-    await LAB_REGISTRY[item.labId].loadScene().catch(() => undefined);
+    await loadLabScene(item.labId).catch(() => undefined);
     store.enterLab(item.labId);
   }
   store.setOverlay("none");

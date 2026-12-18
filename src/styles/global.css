@@ -578,7 +578,7 @@ body.is-locked main {
   color: var(--nx-platinum);
 }
 
-/* 右侧边缘垂直星轨索引（无框，避开顶部导航栏区域） */
+/* 右侧边缘垂直星轨索引（无框，避开顶部导航栏区域；进入实验室时由 .world-stage.is-hidden 彻底隐藏） */
 .orbital-rail {
   position: absolute;
   right: 36px;
@@ -588,6 +588,14 @@ body.is-locked main {
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
+  opacity: var(--rail-alpha, 1);
+  pointer-events: none;
+}
+
+.orbital-rail.is-scrolled-out,
+.world-stage.is-hidden .orbital-rail {
+  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -1937,113 +1945,124 @@ kbd {
 }
 
 /* =========================================================
-   实时星际超空间跃迁隧道 (WarpTransition)
+   与 WebGL 三维穿梭融合的轻量光学航标与 HUD 景深渐隐
    ========================================================= */
+
+.hero,
+.discovery,
+.lab-overlay {
+  transition: opacity 0.3s var(--nx-ease), transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), filter 0.3s var(--nx-ease);
+}
+
+html[data-warp="in"] .hero,
+html[data-warp="in"] .discovery,
+html[data-warp="in"] .lab-overlay,
+html[data-warp="hold"] .hero,
+html[data-warp="hold"] .discovery,
+html[data-warp="hold"] .lab-overlay {
+  opacity: 0;
+  transform: scale(1.035);
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+html[data-warp="out"] .hero,
+html[data-warp="out"] .discovery,
+html[data-warp="out"] .lab-overlay {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
 
 .warp-overlay {
   --warp-accent: var(--nx-gold);
   position: fixed;
   inset: 0;
-  z-index: 32;
-  display: grid;
-  place-items: center;
-  pointer-events: auto;
+  z-index: 26;
+  pointer-events: none;
   overflow: hidden;
-  opacity: 0;
-  transition: opacity 0.22s var(--nx-ease);
 }
 
-.warp-overlay.is-in,
-.warp-overlay.is-hold {
+/* 边缘微光学镜头压暗与色调浸润，中央完全通透呈现真实 3D 穿梭场景 */
+.warp-lens-edge {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 38%,
+    rgba(4, 6, 11, 0.28) 76%,
+    rgba(4, 6, 11, 0.62) 100%
+  );
+  opacity: 0;
+  transition: opacity 0.28s var(--nx-ease);
+}
+
+.warp-overlay.is-in .warp-lens-edge,
+.warp-overlay.is-hold .warp-lens-edge {
   opacity: 1;
 }
 
-.warp-overlay.is-out {
+.warp-overlay.is-out .warp-lens-edge {
   opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.46s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.warp-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.warp-flash {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(
-    circle at 50% 50%,
-    rgba(232, 196, 142, 0.16) 0%,
-    rgba(10, 14, 24, 0.24) 46%,
-    rgba(4, 6, 11, 0.64) 100%
-  );
-  opacity: 0.85;
-}
-
-.warp-ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 1px solid rgba(232, 196, 142, 0.42);
-  box-shadow: 0 0 36px rgba(232, 196, 142, 0.22);
-  pointer-events: none;
-}
-
-.warp-ring-outer {
-  width: 240px;
-  height: 240px;
-  animation: nx-warp-ring 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.warp-ring-inner {
-  width: 116px;
-  height: 116px;
-  border-style: dashed;
-  border-color: rgba(123, 120, 255, 0.48);
-  animation: nx-warp-ring 0.58s 0.06s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.warp-readout {
-  position: relative;
-  z-index: 2;
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 18px 34px;
-  border-radius: var(--nx-radius-md);
-  background: rgba(6, 9, 17, 0.72);
+/* 顶部细微航标（位于顶栏下方，绝不遮挡画面中央三维主体） */
+.warp-beacon {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px;
+  border-radius: var(--nx-radius-pill);
+  background: rgba(8, 11, 20, 0.56);
   backdrop-filter: var(--nx-blur);
-  border: 1px solid rgba(232, 196, 142, 0.32);
-  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.55);
-  transition: transform 0.28s var(--nx-ease), opacity 0.24s var(--nx-ease);
-}
-
-.warp-overlay.is-out .warp-readout {
+  border: 1px solid rgba(232, 196, 142, 0.24);
   opacity: 0;
-  transform: scale(1.08);
+  transition: opacity 0.26s var(--nx-ease), transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.warp-code {
+.warp-overlay.is-in .warp-beacon,
+.warp-overlay.is-hold .warp-beacon {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.warp-overlay.is-out .warp-beacon {
+  opacity: 0;
+  transform: translate(-50%, -6px);
+  transition: opacity 0.4s var(--nx-ease), transform 0.4s var(--nx-ease);
+}
+
+.warp-beacon-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warp-accent);
+  box-shadow: 0 0 12px var(--warp-accent);
+}
+
+.warp-beacon-code {
   font-family: var(--nx-font-mono);
   font-size: 10px;
-  letter-spacing: 0.26em;
-  color: var(--nx-gold);
+  letter-spacing: 0.2em;
+  color: var(--nx-muted);
 }
 
-.warp-readout strong {
-  font-size: 17px;
-  font-weight: 400;
-  letter-spacing: 0.16em;
+.warp-beacon-sep {
+  width: 1px;
+  height: 10px;
+  background: rgba(238, 243, 250, 0.16);
+}
+
+.warp-beacon-name {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
   color: var(--nx-platinum);
-}
-
-@keyframes nx-warp-ring {
-  0% { transform: scale(0.32); opacity: 0.92; }
-  100% { transform: scale(6.2); opacity: 0; }
 }
 
 @keyframes nx-warp-scan {
