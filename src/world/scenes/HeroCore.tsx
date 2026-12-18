@@ -1107,6 +1107,7 @@ export function HeroCore() {
       document.body.style.cursor = hoveredRef.current ? "grab" : "";
     };
 
+    let shiftWheelBound = false;
     const onWheel = (event: WheelEvent) => {
       const store = useNexusStore.getState();
       if (store.viewMode !== "world" || store.activeOverlay !== "none") return;
@@ -1116,7 +1117,23 @@ export function HeroCore() {
       zoomTargetRef.current = Math.max(0.76, Math.min(1.42, next));
     };
 
-    const onKeyReset = (event: KeyboardEvent) => {
+    const bindShiftWheel = () => {
+      if (shiftWheelBound) return;
+      shiftWheelBound = true;
+      window.addEventListener("wheel", onWheel, { passive: false });
+    };
+
+    const unbindShiftWheel = () => {
+      if (!shiftWheelBound) return;
+      shiftWheelBound = false;
+      window.removeEventListener("wheel", onWheel);
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Shift") {
+        bindShiftWheel();
+        return;
+      }
       if (event.key.toLowerCase() !== "r") return;
       if (useNexusStore.getState().viewMode !== "world") return;
       zoomTargetRef.current = 1;
@@ -1126,15 +1143,22 @@ export function HeroCore() {
       dragVelRef.current.y = 0;
     };
 
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "Shift") unbindShiftWheel();
+    };
+
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("wheel", onWheel, { passive: false });
-    window.addEventListener("keydown", onKeyReset);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", unbindShiftWheel);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("keydown", onKeyReset);
+      unbindShiftWheel();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", unbindShiftWheel);
       document.body.style.cursor = "";
       useNexusStore.getState().setFocusedCore(false);
     };
@@ -1210,10 +1234,11 @@ export function HeroCore() {
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const motionScale = reduced ? 0.28 : 1;
-    const damp = 1 - Math.exp(-6.2 * delta);
+    const damp = 1 - Math.exp(-8.5 * delta);
+    const scrollDamp = 1 - Math.exp(-22 * delta);
     const elapsed = state.clock.elapsedTime * motionScale;
 
-    smoothScrollRef.current += (worldScroll.chapter - smoothScrollRef.current) * damp;
+    smoothScrollRef.current += (worldScroll.chapter - smoothScrollRef.current) * scrollDamp;
     const p = Math.min(1, Math.max(0, smoothScrollRef.current));
 
     const targetHover = hoveredRef.current ? 1 : 0;

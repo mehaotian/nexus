@@ -468,10 +468,11 @@ export function StarField() {
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const timeScale = reduced ? 0.25 : 1;
-    const damp = 1 - Math.exp(-6.5 * delta);
-    const velDamp = 1 - Math.exp(-8.5 * delta);
+    const damp = 1 - Math.exp(-8 * delta);
+    const scrollDamp = 1 - Math.exp(-16 * delta);
+    const velDamp = 1 - Math.exp(-10 * delta);
 
-    smoothScrollRef.current += (worldScroll.progress - smoothScrollRef.current) * damp;
+    smoothScrollRef.current += (worldScroll.progress - smoothScrollRef.current) * scrollDamp;
     const targetVelocity = reduced ? 0 : worldScroll.velocity * 42;
     smoothVelocityRef.current += (targetVelocity - smoothVelocityRef.current) * velDamp;
     // 滚动停下后自然衰减瞬时速度残余

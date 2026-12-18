@@ -1,21 +1,17 @@
-import Lenis from "lenis";
 import { useEffect } from "react";
-import { useReducedMotion } from "../performance/PerformanceManager";
 import { useNexusStore } from "../store/useNexusStore";
 import { syncWorldScroll, worldScroll } from "./scrollState";
 
 /**
- * 只在主世界滚动时启用平滑滚动，同时把滚动进度同步到三维场景。
+ * 同步浏览器原生滚动进度到三维场景，避免第三方滚轮劫持在 macOS 触控板与高刷屏上引入额外输入延迟。
  */
 export function SmoothScroll() {
   const viewMode = useNexusStore((state) => state.viewMode);
-  const overlay = useNexusStore((state) => state.activeOverlay);
-  const reduced = useReducedMotion();
-  const active = viewMode === "world" && overlay === "none" && !reduced;
 
   useEffect(() => {
     if (viewMode !== "world") {
       worldScroll.progress = 0;
+      worldScroll.chapter = 0;
       worldScroll.velocity = 0;
       return;
     }
@@ -28,22 +24,6 @@ export function SmoothScroll() {
       window.removeEventListener("resize", onScroll);
     };
   }, [viewMode]);
-
-  useEffect(() => {
-    if (!active) return;
-    const lenis = new Lenis({ lerp: 0.11, smoothWheel: true, autoRaf: false });
-    let raf = 0;
-    const loop = (time: number) => {
-      lenis.raf(time);
-      syncWorldScroll();
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(raf);
-      lenis.destroy();
-    };
-  }, [active]);
 
   return null;
 }

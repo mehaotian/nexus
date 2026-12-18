@@ -2,7 +2,6 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { advanceBoot, dismissBoot } from "./boot";
-import "lenis/dist/lenis.css";
 import "./styles/global.css";
 
 advanceBoot(46, "同步界面");

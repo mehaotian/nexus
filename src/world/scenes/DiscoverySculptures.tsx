@@ -1062,8 +1062,9 @@ function ChapterPod({ lab, chapterIndex, tier, reduced }: ChapterPodProps) {
 
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
-    const damp = 1 - Math.exp(-7.2 * delta);
-    smoothChapterRef.current += (worldScroll.chapter - smoothChapterRef.current) * damp;
+    const scrollDamp = 1 - Math.exp(-24 * delta);
+    const damp = 1 - Math.exp(-10 * delta);
+    smoothChapterRef.current += (worldScroll.chapter - smoothChapterRef.current) * scrollDamp;
 
     // d = 0 表示精准停在当前实验舱展厅屏；d < 0 表示即将从下方升起；d > 0 表示正向上方远去
     const d = smoothChapterRef.current - chapterIndex;

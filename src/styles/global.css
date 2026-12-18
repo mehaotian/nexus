@@ -21,7 +21,7 @@ body {
   font-family: var(--nx-font-sans);
   font-size: 14px;
   line-height: 1.5;
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -754,9 +754,9 @@ body.is-locked main {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  opacity: 0.72;
-  transform: translateY(10px);
-  transition: opacity 0.45s var(--nx-ease), transform 0.45s var(--nx-ease);
+  opacity: 0.78;
+  transform: translateY(6px);
+  transition: opacity 0.22s var(--nx-ease), transform 0.22s var(--nx-ease);
 }
 
 .lab-chapter.is-current .chapter-hud,

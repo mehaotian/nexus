@@ -17,7 +17,10 @@ export function syncWorldScroll(): void {
   const vh = Math.max(1, window.innerHeight);
   const max = Math.max(1, document.documentElement.scrollHeight - vh);
   const next = Math.min(1, Math.max(0, window.scrollY / max));
-  worldScroll.velocity = next - worldScroll.progress;
+  const delta = next - worldScroll.progress;
+  if (Math.abs(delta) > 1e-6) {
+    worldScroll.velocity = Math.max(-0.22, Math.min(0.22, worldScroll.velocity + delta));
+  }
   worldScroll.progress = next;
   worldScroll.chapter = Math.min(6, Math.max(0, window.scrollY / vh));
 }

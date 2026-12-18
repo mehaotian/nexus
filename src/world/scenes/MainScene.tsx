@@ -3,7 +3,7 @@ import { Environment, Lightformer } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { useReducedMotion } from "../../core/performance/PerformanceManager";
-import { worldScroll } from "../../core/scroll/scrollState";
+import { syncWorldScroll, worldScroll } from "../../core/scroll/scrollState";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { DiscoverySculptures } from "./DiscoverySculptures";
 import { HeroCore } from "./HeroCore";
@@ -23,9 +23,13 @@ function WorldCameraRig() {
   useFrame((state, rawDelta) => {
     if (viewMode !== "world") return;
 
+    // 在 WebGL 渲染帧起始处直接同步当帧滚动位置，消除 DOM 与 3D 之间的跨帧滞后
+    syncWorldScroll();
+
     const delta = Math.min(rawDelta, 0.05);
-    const damp = 1 - Math.exp(-5.5 * delta);
-    smoothScrollRef.current += (worldScroll.chapter - smoothScrollRef.current) * damp;
+    const scrollDamp = 1 - Math.exp(-18 * delta);
+    const cameraDamp = 1 - Math.exp(-11 * delta);
+    smoothScrollRef.current += (worldScroll.chapter - smoothScrollRef.current) * scrollDamp;
     const ch = smoothScrollRef.current;
     const inChapters = Math.min(1, ch);
 
@@ -41,14 +45,14 @@ function WorldCameraRig() {
       0.1 + pointerY * 0.24,
       7.6 - inChapters * 0.45 + breatheZ,
     );
-    state.camera.position.lerp(targetPosRef.current, damp);
+    state.camera.position.lerp(targetPosRef.current, cameraDamp);
 
     lookTargetRef.current.set(
       swayX * 0.35 + pointerX * 0.16,
       0.06 + pointerY * 0.1,
       0,
     );
-    currentLookRef.current.lerp(lookTargetRef.current, damp);
+    currentLookRef.current.lerp(lookTargetRef.current, cameraDamp);
     state.camera.lookAt(currentLookRef.current);
   });
 
