@@ -31,7 +31,9 @@ export function LabOverlay() {
   const setOverlay = useNexusStore((state) => state.setOverlay);
   const lastSavedAt = useGalleryStore((state) => state.lastSavedAt);
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches,
+  );
   const [pulsing, setPulsing] = useState(false);
   const [shutter, setShutter] = useState(false);
   const [toastVisible, setToastVisible] = useState(false);

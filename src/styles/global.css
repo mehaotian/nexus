@@ -1838,6 +1838,20 @@ kbd {
   .lab-panel {
     width: 100%;
   }
+
+  .hero h1,
+  .hero .lede,
+  .hero .kicker {
+    text-shadow: 0 2px 18px rgba(5, 8, 17, 0.92), 0 0 8px rgba(5, 8, 17, 0.85);
+  }
+
+  .snapshot-toast {
+    top: 112px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 12px;
+    gap: 8px;
+    font-size: 11px;
+  }
 }
 
 /* =========================================================

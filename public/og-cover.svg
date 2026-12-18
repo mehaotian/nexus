@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <radialGradient id="bg" cx="56%" cy="46%" r="65%">
+      <stop offset="0%" stop-color="#112844" />
+      <stop offset="48%" stop-color="#081122" />
+      <stop offset="100%" stop-color="#050811" />
+    </radialGradient>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0a162b" />
+      <stop offset="68%" stop-color="#15385c" />
+      <stop offset="92%" stop-color="#38f8d4" />
+      <stop offset="100%" stop-color="#5d8bff" />
+    </radialGradient>
+    <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38f8d4" />
+      <stop offset="50%" stop-color="#5d8bff" />
+      <stop offset="100%" stop-color="#b884ff" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)" />
+  <g opacity="0.22" stroke="#5d8bff" stroke-width="1" fill="none">
+    <ellipse cx="760" cy="315" rx="340" ry="120" transform="rotate(-14 760 315)" />
+    <ellipse cx="760" cy="315" rx="280" ry="96" transform="rotate(22 760 315)" />
+  </g>
+  <circle cx="760" cy="315" r="142" fill="url(#core)" stroke="url(#ring)" stroke-width="2.5" />
+  <ellipse cx="760" cy="315" rx="210" ry="72" fill="none" stroke="url(#ring)" stroke-width="3" transform="rotate(-24 760 315)" />
+  <ellipse cx="760" cy="315" rx="195" ry="64" fill="none" stroke="#38f8d4" stroke-opacity="0.7" stroke-width="1.8" transform="rotate(34 760 315)" />
+  <g fill="#eaf3ff" font-family="system-ui, -apple-system, sans-serif">
+    <text x="84" y="132" font-size="16" letter-spacing="6" fill="#38f8d4">NEXUS // ORBITAL OS</text>
+    <text x="84" y="290" font-size="76" font-weight="600" letter-spacing="2">探索</text>
+    <text x="84" y="382" font-size="76" font-weight="600" letter-spacing="2" fill="#38f8d4">未见之境</text>
+    <text x="84" y="454" font-size="22" fill="#8ea3bd">光、物质、运动与想象构成的交互式三维数字宇宙</text>
+    <text x="84" y="534" font-size="14" letter-spacing="3" fill="#6f87a6">01 粒子 · 02 流体 · 03 物理 · 04 几何 · 05 材质 · 06 声音</text>
+  </g>
+</svg>
