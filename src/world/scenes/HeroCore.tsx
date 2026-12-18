@@ -310,12 +310,12 @@ const CORE_FRAGMENT_SHADER = /* glsl */ `
     // 1. 深邃黑曜石本体：中央大面积稳守 0.008 ~ 0.065 极致漆黑到暗靛蓝，质感厚重如黑钻石
     vec3 obsidianCore = vec3(0.007, 0.009, 0.017);
     vec3 obsidianMid = vec3(0.020, 0.024, 0.052);
-    float depthShade = pow(1.0 - ndotv, 2.0);
+    float depthShade = pow(max(1.0 - ndotv, 1e-4), 2.0);
     vec3 color = mix(obsidianCore, obsidianMid, depthShade * 0.85);
 
     // 克制的深空钴靛紫次表面折射（仅浮现在背光暗面深处）
     vec3 indigoSub = vec3(0.42, 0.40, 1.0);
-    float subMask = smoothstep(-0.1, 0.85, -flowA) * pow(1.0 - ndotv, 2.5);
+    float subMask = smoothstep(-0.1, 0.85, -flowA) * pow(max(1.0 - ndotv, 1e-4), 2.5);
     color += indigoSub * subMask * 0.075;
 
     // 2. 屏幕空间抗锯齿等值线：保证熔融香槟金细脉处处为 1.6px 级锐利金丝，绝不发糊成宽条
@@ -324,7 +324,7 @@ const CORE_FRAGMENT_SHADER = /* glsl */ `
     float veinWindowA = smoothstep(0.08, 0.72, flowB);
     float veinWindowB = smoothstep(0.24, 0.84, -flowA);
 
-    float internalDepth = pow(ndotv, 0.35);
+    float internalDepth = pow(max(ndotv, 1e-4), 0.35);
     float moltenHairA = exp(-pxDistA * pxDistA * 0.24) * veinWindowA;
     float moltenHairB = exp(-pxDistB * pxDistB * 0.30) * veinWindowB * 0.68;
     float moltenCore = clamp(moltenHairA + moltenHairB, 0.0, 1.25) * internalDepth;
@@ -342,30 +342,37 @@ const CORE_FRAGMENT_SHADER = /* glsl */ `
 
     // 3. 虚拟棚拍狭长柔光条反射：精准勾勒流体黑曜凹槽与黑钻棱面，高光克制而锐利
     // (a) 顶部铂白狭长柔光条
-    float topBar = exp(-pow((R.y - 0.78) * 12.5, 2.0)) *
+    float topRy = (R.y - 0.78) * 12.5;
+    float topRx = (R.x + 0.12) * 1.5;
+    float topBar = exp(-(topRy * topRy)) *
       smoothstep(-0.32, 0.52, R.z) *
-      exp(-pow((R.x + 0.12) * 1.5, 2.0));
+      exp(-(topRx * topRx));
     vec3 LTop = normalize(vec3(-0.18, 0.86, 0.48));
-    float specTop = pow(max(dot(N, normalize(LTop + V)), 0.0), 210.0);
+    float specTop = pow(max(dot(N, normalize(LTop + V)), 1e-4), 210.0);
     color += platinumWhite * (topBar * 0.52 + specTop * 0.76);
 
     // (b) 右翼暖香槟金刀锋柔光条（最锐利高光刀锋略微触发 Bloom）
-    float goldBar = exp(-pow((R.x - 0.78) * 12.0, 2.0)) *
-      exp(-pow((R.y - 0.16) * 3.1, 2.0)) *
+    float goldRx = (R.x - 0.78) * 12.0;
+    float goldRy = (R.y - 0.16) * 3.1;
+    float goldBar = exp(-(goldRx * goldRx)) *
+      exp(-(goldRy * goldRy)) *
       smoothstep(-0.22, 0.58, R.z);
     vec3 LGold = normalize(vec3(0.76, 0.30, 0.58));
-    float specGold = pow(max(dot(N, normalize(LGold + V)), 0.0), 240.0);
+    float specGold = pow(max(dot(N, normalize(LGold + V)), 1e-4), 240.0);
     color += champagneGold * goldBar * 0.58;
     color += hotChampagne * specGold * (1.02 + uHover * 0.24);
 
     // (c) 左下暗琥珀金微弱反光刀锋
-    float amberBar = exp(-pow((R.x + 0.80) * 12.5, 2.0)) *
-      exp(-pow((R.y + 0.34) * 3.6, 2.0)) *
+    float amberRx = (R.x + 0.80) * 12.5;
+    float amberRy = (R.y + 0.34) * 3.6;
+    float amberBar = exp(-(amberRx * amberRx)) *
+      exp(-(amberRy * amberRy)) *
       smoothstep(-0.22, 0.55, R.z);
     color += amberGold * amberBar * 0.32;
 
     // (d) 背面深靛蓝冷光边缘柔光
-    float indigoBar = exp(-pow((R.x + 0.64) * 8.5, 2.0)) *
+    float indigoRx = (R.x + 0.64) * 8.5;
+    float indigoBar = exp(-(indigoRx * indigoRx)) *
       smoothstep(-0.35, 0.55, R.y) *
       smoothstep(0.15, -0.68, R.z);
     color += indigoSub * indigoBar * 0.24;
@@ -382,14 +389,14 @@ const CORE_FRAGMENT_SHADER = /* glsl */ `
       vec3 edgeStep = smoothstep(vec3(0.0), dBary * 1.45, vBary);
       float prismEdge = 1.0 - min(min(edgeStep.x, edgeStep.y), edgeStep.z);
       // 棱面间微妙的镜面明暗层次，强化宝石切面立体感
-      float facetSheen = pow(max(dot(faceN, normalize(vec3(0.45, 0.68, 0.58))), 0.0), 3.0) * 0.07;
+      float facetSheen = pow(max(dot(faceN, normalize(vec3(0.45, 0.68, 0.58))), 1e-4), 3.0) * 0.07;
       color += vec3(0.86, 0.90, 1.0) * facetSheen;
       float edgeGlint = 0.68 + 0.32 * sin(vLocalPos.y * 3.5 + vLocalPos.x * 2.8 + uTime * 1.1);
       color += mix(champagneGold, hotChampagne, 0.38) * prismEdge * edgeGlint * (1.12 + uHover * 0.32);
     }
 
     // 4. 极窄锐利的菲涅尔铂金-香槟金边缘光（如顶级黑曜宝石的刀锋轮廓）
-    float fresnelSharp = pow(1.0 - ndotv, 5.4);
+    float fresnelSharp = pow(max(1.0 - ndotv, 1e-4), 5.4);
     float rimWarmMix = smoothstep(-0.3, 0.65, N.x * 0.8 + N.y * 0.2);
     vec3 rimTint = mix(indigoSub * 0.88, champagneGold, rimWarmMix);
     rimTint = mix(rimTint, platinumWhite, smoothstep(0.32, 0.92, N.y) * 0.72);
@@ -430,7 +437,7 @@ const HALO_FRAGMENT_SHADER = /* glsl */ `
     vec3 N = normalize(vNormalWorld);
     vec3 V = normalize(cameraPosition - vWorldPos);
     // 极其克制的卡冈图雅光子环日冕，衬托黑曜石锐利边缘而不糊化
-    float edge = pow(max(dot(-N, V), 0.0), 4.4);
+    float edge = pow(max(dot(-N, V), 1e-4), 4.4);
     float ring = smoothstep(0.04, 0.78, edge) * (1.0 - edge * 0.68);
     vec3 col = mix(vec3(0.40, 0.39, 0.92), vec3(0.95, 0.79, 0.54), smoothstep(0.12, 0.82, edge));
     float boost = 0.11 + uHover * 0.06 + (uRipple > 0.001 ? (1.0 - uRipple) * 0.14 : 0.0);

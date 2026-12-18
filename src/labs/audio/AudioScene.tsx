@@ -49,39 +49,45 @@ function seededRandom(seed: number): number {
 }
 
 /**
- * 将 0~1 的频段位置与实时能量映射为深海蓝宝石 → 香槟暖金 → 紫罗兰玫红的高级交响声光色温。
+ * 将 0~1 的频段位置与实时能量映射为纯正线性色彩空间的深海蓝宝石 → 紫罗兰玫红 → 香槟暖金交响声光色温。
+ * 使用闭合余弦色带绕过互补色灰区，避免蓝金直插产生浑浊灰调。
  */
 function writeSpectrumColor(target: Color, bandNorm: number, energy: number, mode: number, shock: number): void {
-  const cSapphireR = 0.34;
-  const cSapphireG = 0.56;
-  const cSapphireB = 1.44;
+  // 线性空间高纯度宝石色（经 sRGB 伽马映射后呈现清透深邃的宝石蓝 / 紫玫 / 暖金，绝不发灰发粉）
+  const cSapphireR = 0.05;
+  const cSapphireG = 0.22;
+  const cSapphireB = 0.98;
 
-  const cGoldR = 1.38;
-  const cGoldG = 1.08;
-  const cGoldB = 0.68;
+  const cOrchidR = 0.76;
+  const cOrchidG = 0.1;
+  const cOrchidB = 0.86;
 
-  const cRoseR = 1.36;
-  const cRoseG = 0.52;
-  const cRoseB = 1.28;
+  const cGoldR = 0.98;
+  const cGoldG = 0.46;
+  const cGoldB = 0.08;
 
-  const shifted = (bandNorm + (mode === 1 ? 0.15 : mode === 2 ? 0.3 : 0) + energy * 0.24) % 1;
+  const safeEnergy = Math.min(1.0, Math.max(0, Number.isFinite(energy) ? energy : 0));
+  const safeShock = Math.min(1.0, Math.max(0, Number.isFinite(shock) ? shock : 0));
+  const phase = (bandNorm + (mode === 1 ? 0.16 : mode === 2 ? 0.32 : 0) + safeEnergy * 0.14) % 1;
+  // 周期平滑波：蓝宝石(0) → 紫罗兰(0.5) → 香槟金(1) → 紫罗兰(0.5) → 蓝宝石(0)，全程绕开灰区且 360° 无缝闭合
+  const u = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
   let r: number;
   let g: number;
   let b: number;
 
-  if (shifted < 0.5) {
-    const t = shifted * 2;
-    r = cSapphireR + (cGoldR - cSapphireR) * t;
-    g = cSapphireG + (cGoldG - cSapphireG) * t;
-    b = cSapphireB + (cGoldB - cSapphireB) * t;
+  if (u < 0.5) {
+    const t = u * 2;
+    r = cSapphireR + (cOrchidR - cSapphireR) * t;
+    g = cSapphireG + (cOrchidG - cSapphireG) * t;
+    b = cSapphireB + (cOrchidB - cSapphireB) * t;
   } else {
-    const t = (shifted - 0.5) * 2;
-    r = cGoldR + (cRoseR - cGoldR) * t;
-    g = cGoldG + (cRoseG - cGoldG) * t;
-    b = cGoldB + (cRoseB - cGoldB) * t;
+    const t = (u - 0.5) * 2;
+    r = cOrchidR + (cGoldR - cOrchidR) * t;
+    g = cOrchidG + (cGoldG - cOrchidG) * t;
+    b = cOrchidB + (cGoldB - cOrchidB) * t;
   }
 
-  const boost = 0.44 + energy * 0.88 + shock * 0.52;
+  const boost = 0.46 + safeEnergy * 0.52 + safeShock * 0.22;
   target.setRGB(r * boost, g * boost, b * boost);
 }
 
@@ -251,7 +257,7 @@ export default function AudioScene() {
       baseY[i] = y;
       bandIndex[i] = i % SPECTRUM_BANDS;
       phases[i] = r4 * Math.PI * 2;
-      sizes[i] = 1.8 + r5 * 3.4;
+      sizes[i] = 0.65 + r5 * 1.15;
     }
 
     stardust.setAttribute("position", new BufferAttribute(positions, 3));
@@ -448,30 +454,32 @@ export default function AudioScene() {
         const angle = (i / SPECTRUM_BANDS) * Math.PI * 2 + ringSpin;
         const energy = bands[i];
 
-        // 外环纤细声学晶刃
-        const outerH = 0.26 + energy * (2.35 + intensityNorm * 1.15);
+        // 外环纤细声学晶刃（合理限幅柱高，避免高频峰值捅穿视口并引发全屏泛白）
+        const clampedEnergy = Math.min(1.0, Math.max(0, Number.isFinite(energy) ? energy : 0));
+        const outerH = 0.24 + clampedEnergy * (1.58 + intensityNorm * 0.68);
         dummyObj.position.set(Math.cos(angle) * OUTER_RADIUS, FLOOR_Y, Math.sin(angle) * OUTER_RADIUS);
         dummyObj.rotation.set(0, -angle + Math.PI * 0.5, 0);
-        dummyObj.scale.set(0.088, outerH, 0.145);
+        dummyObj.scale.set(0.084, outerH, 0.135);
         dummyObj.updateMatrix();
         outerMesh.setMatrixAt(i, dummyObj.matrix);
 
-        writeSpectrumColor(tmpColor, bandNorm, energy, mode, shock);
+        writeSpectrumColor(tmpColor, bandNorm, clampedEnergy, mode, shock);
         outerMesh.setColorAt(i, tmpColor);
 
         // 内环谐波伴刃（交错半步角度并镜像读取对称频段，构成精致双层音乐厅阵列）
         const innerAngle = angle + Math.PI / SPECTRUM_BANDS - ringSpin * 1.5;
         const mirrorIdx = (SPECTRUM_BANDS - 1 - i + 12) % SPECTRUM_BANDS;
-        const innerEnergy = bands[mirrorIdx] * 0.85 + energy * 0.22;
-        const innerH = 0.18 + innerEnergy * (1.35 + intensityNorm * 0.65);
+        const rawInner = bands[mirrorIdx] * 0.8 + clampedEnergy * 0.2;
+        const innerEnergy = Math.min(1.0, Math.max(0, Number.isFinite(rawInner) ? rawInner : 0));
+        const innerH = 0.16 + innerEnergy * (1.02 + intensityNorm * 0.46);
 
         dummyObj.position.set(Math.cos(innerAngle) * INNER_RADIUS, FLOOR_Y, Math.sin(innerAngle) * INNER_RADIUS);
         dummyObj.rotation.set(0, -innerAngle + Math.PI * 0.5, 0);
-        dummyObj.scale.set(0.058, innerH, 0.095);
+        dummyObj.scale.set(0.056, innerH, 0.09);
         dummyObj.updateMatrix();
         innerMesh.setMatrixAt(i, dummyObj.matrix);
 
-        writeSpectrumColor(tmpColor, 1 - bandNorm, innerEnergy, mode, shock * 0.7);
+        writeSpectrumColor(tmpColor, 1 - bandNorm, innerEnergy, mode, shock * 0.6);
         innerMesh.setColorAt(i, tmpColor);
       }
 
@@ -550,10 +558,10 @@ export default function AudioScene() {
       mesh.visible = true;
       const eased = 1 - Math.pow(1 - wave.progress, 2.2);
       const scale = 0.85 + eased * wave.maxScale;
-      mesh.scale.set(scale, scale, 1 + (1 - wave.progress) * 1.4);
-      mesh.position.y = wave.yOffset + Math.sin(wave.progress * Math.PI) * 0.18;
-      mat.color.copy(wave.color).multiplyScalar(1.65);
-      mat.opacity = Math.pow(1 - wave.progress, 1.65) * 0.92;
+      mesh.scale.set(scale, scale, 1 + (1 - wave.progress) * 1.15);
+      mesh.position.y = wave.yOffset + Math.sin(wave.progress * Math.PI) * 0.16;
+      mat.color.copy(wave.color).multiplyScalar(1.12);
+      mat.opacity = Math.pow(1 - wave.progress, 1.7) * 0.78;
     }
 
     // 模式 2「和声引力环」指针音高信标：沿环面实时标示当前触发的泛音方位
@@ -625,16 +633,16 @@ export default function AudioScene() {
       {/* 中央精密三轨谐振细光环（香槟金 + 铂白 + 紫罗兰） */}
       <group ref={haloGroupRef} position={[0, 0.28, 0]}>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[1.54, 0.01, 12, 128]} />
-          <meshBasicMaterial color={[1.65, 1.38, 0.96]} toneMapped={false} transparent opacity={0.76} />
+          <torusGeometry args={[1.54, 0.009, 12, 128]} />
+          <meshBasicMaterial color={[1.18, 0.96, 0.66]} toneMapped={false} transparent opacity={0.72} />
         </mesh>
         <mesh rotation={[0.45, Math.PI / 3, 0]}>
-          <torusGeometry args={[1.72, 0.008, 12, 128]} />
-          <meshBasicMaterial color={[1.25, 1.38, 1.78]} toneMapped={false} transparent opacity={0.56} />
+          <torusGeometry args={[1.72, 0.007, 12, 128]} />
+          <meshBasicMaterial color={[0.88, 1.0, 1.28]} toneMapped={false} transparent opacity={0.52} />
         </mesh>
         <mesh rotation={[-0.62, -Math.PI / 4, 0.2]}>
-          <torusGeometry args={[1.92, 0.006, 12, 128]} />
-          <meshBasicMaterial color={[1.62, 0.86, 1.56]} toneMapped={false} transparent opacity={0.42} />
+          <torusGeometry args={[1.92, 0.0055, 12, 128]} />
+          <meshBasicMaterial color={[1.15, 0.58, 1.12]} toneMapped={false} transparent opacity={0.4} />
         </mesh>
       </group>
 
@@ -666,8 +674,8 @@ export default function AudioScene() {
 
       {/* 模式 2「和声引力环」指针音高发光信标 */}
       <mesh ref={cursorBeaconRef} visible={false}>
-        <sphereGeometry args={[0.14, 20, 20]} />
-        <meshBasicMaterial color={[0.85, 2.4, 2.2]} toneMapped={false} />
+        <sphereGeometry args={[0.11, 20, 20]} />
+        <meshBasicMaterial color={[0.58, 1.35, 1.24]} toneMapped={false} />
       </mesh>
 
       {/* 600+ 悬浮谐波星尘粒子场 */}
