@@ -1238,8 +1238,8 @@ export function HeroCore() {
     const scrollDamp = 1 - Math.exp(-22 * delta);
     const elapsed = state.clock.elapsedTime * motionScale;
 
-    smoothScrollRef.current += (worldScroll.chapter - smoothScrollRef.current) * scrollDamp;
-    const p = Math.min(1, Math.max(0, smoothScrollRef.current));
+    smoothScrollRef.current += (worldScroll.progress - smoothScrollRef.current) * scrollDamp;
+    const p = Math.min(1, Math.max(0, smoothScrollRef.current / 0.52));
 
     const targetHover = hoveredRef.current ? 1 : 0;
     hoverLevelRef.current += (targetHover - hoverLevelRef.current) * (1 - Math.exp(-8 * delta));

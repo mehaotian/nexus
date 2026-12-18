@@ -3,10 +3,11 @@ import { syncWorldScroll, worldScroll } from "../../core/scroll/scrollState";
 import { useNexusStore } from "../../core/store/useNexusStore";
 
 /**
- * 极简空间深度光丝：仅在主世界视口最左边缘保留一根 1px 垂直光丝与随滚动滑行的香槟金光点，完全透传交互。
+ * 极简空间深度光丝：在首屏最左边缘保留一根 1px 垂直光丝，步入第二屏全屏实景展厅后自动退隐把画幅彻底让给三维作品。
  */
 export function Aperture() {
   const viewMode = useNexusStore((state) => state.viewMode);
+  const inExhibition = useNexusStore((state) => state.inExhibition);
   const fillRef = useRef<HTMLSpanElement | null>(null);
   const dotRef = useRef<HTMLSpanElement | null>(null);
 
@@ -35,14 +36,14 @@ export function Aperture() {
   if (viewMode !== "world") return null;
 
   return (
-    <div className="aperture" aria-hidden="true">
+    <div className={inExhibition ? "aperture is-quiet" : "aperture"} aria-hidden="true">
       <div className="depth-rail">
         <span className="depth-end">00</span>
         <div className="depth-track">
           <span className="depth-fill" ref={fillRef} />
           <span className="depth-dot" ref={dotRef} />
         </div>
-        <span className="depth-end">06</span>
+        <span className="depth-end">01</span>
       </div>
     </div>
   );

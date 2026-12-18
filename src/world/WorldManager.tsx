@@ -1,28 +1,80 @@
 import { useFrame } from "@react-three/fiber";
-import { Suspense, lazy, useMemo, useRef } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import type { Group } from "three";
 import { useNexusStore } from "../core/store/useNexusStore";
 import { warpSignal } from "../core/store/useWarpStore";
-import { getLoadedLabScene, LAB_REGISTRY } from "../labs/registry";
+import { getLoadedLabScene, LAB_REGISTRY, loadLabScene } from "../labs/registry";
+import type { LabId } from "../types/nexus";
 import { MainScene } from "./scenes/MainScene";
 
 /**
- * 在同一个 WebGL 画布里切换主世界和当前实验室，并将空间动量直接作用在真实三维场景上：
- * - 优先同步取出已预加载的实验室组件，切舱瞬间零 Suspense 空帧；
- * - 离场时当前三维实体顺势旋转推进，着陆时目标实验室实体以连续一致的旋转惯性与纵深平滑滑入焦点。
+ * 在同一个 WebGL 画布里调度三类真实三维舞台：
+ * 1. 首屏（world 且未进入展厅）：渲染黑曜奇点核心 MainScene；
+ * 2. 第二屏（world 且进入展厅）：全屏实时渲染用户当前选中的真实实验室引擎（所见即所得，零假缩略图）；
+ * 3. 实验室模式（lab）：完整交互态实验室 + 空间跃迁物理动量衔接。
  */
 export function WorldManager() {
   const viewMode = useNexusStore((state) => state.viewMode);
   const activeLab = useNexusStore((state) => state.activeLab);
+  const previewLab = useNexusStore((state) => state.previewLab);
+  const inExhibition = useNexusStore((state) => state.inExhibition);
   const stageRef = useRef<Group | null>(null);
 
-  const syncScene = viewMode === "lab" && activeLab ? getLoadedLabScene(activeLab) : null;
+  // 已确认加载完成可供无缝同步切换的预览实验室，避免切展品时出现黑屏空帧
+  const [readyPreviewLab, setReadyPreviewLab] = useState<LabId | null>(() =>
+    getLoadedLabScene(previewLab) ? previewLab : null,
+  );
+
+  // 首屏就绪后静默预热默认展示的 01 粒子宇宙，确保首次滚入第二屏零等待直出
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadLabScene("particle")
+        .then(() => {
+          setReadyPreviewLab((prev) => prev ?? "particle");
+        })
+        .catch(() => undefined);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // 当第二屏选中实验室变化时，若尚未缓存则保留当前实景直至新场景加载完再瞬切
+  useEffect(() => {
+    if (!inExhibition && viewMode === "world") return;
+    const target = viewMode === "lab" ? activeLab : previewLab;
+    if (!target) return;
+
+    if (getLoadedLabScene(target)) {
+      if (viewMode === "world") setReadyPreviewLab(target);
+      return;
+    }
+
+    let cancelled = false;
+    void loadLabScene(target)
+      .then(() => {
+        if (!cancelled && viewMode === "world") {
+          setReadyPreviewLab(target);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLab, inExhibition, previewLab, viewMode]);
+
+  const targetLabId: LabId | null =
+    viewMode === "lab"
+      ? activeLab
+      : inExhibition
+        ? (getLoadedLabScene(previewLab) ? previewLab : readyPreviewLab ?? previewLab)
+        : null;
+
+  const syncScene = targetLabId ? getLoadedLabScene(targetLabId) : null;
 
   const lazyScene = useMemo(() => {
-    if (viewMode !== "lab" || !activeLab || syncScene) return null;
-    return lazy(LAB_REGISTRY[activeLab].loadScene) as ComponentType;
-  }, [activeLab, syncScene, viewMode]);
+    if (!targetLabId || syncScene) return null;
+    return lazy(LAB_REGISTRY[targetLabId].loadScene) as ComponentType;
+  }, [syncScene, targetLabId]);
 
   const Scene = syncScene ?? lazyScene;
 

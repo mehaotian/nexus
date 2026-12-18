@@ -3,6 +3,7 @@ import { LAB_REGISTRY, labByShortcut, loadLabScene } from "../../labs/registry";
 import type { LabId, LabParams } from "../../types/nexus";
 import { playSnapshot, playTick, playWarp, unlockSound } from "../audio/sound";
 import { useGalleryStore } from "../gallery/galleryStore";
+import { syncWorldScroll } from "../scroll/scrollState";
 import { reducedMotionNow, useNexusStore } from "../store/useNexusStore";
 import { type WarpDirection, useWarpStore, warpSignal } from "../store/useWarpStore";
 
@@ -128,12 +129,13 @@ export function exitToWorld(): void {
 export function goToLabsHall(): void {
   const state = useNexusStore.getState();
   const scrollToDiscovery = (behavior: ScrollBehavior) => {
-    const el = document.getElementById("chapter-particle") ?? document.getElementById("discovery");
+    const el = document.getElementById("discovery");
     if (el) {
       el.scrollIntoView({ behavior, block: "start" });
     } else {
       window.scrollTo({ top: window.innerHeight, behavior });
     }
+    if (behavior === "auto") syncWorldScroll();
   };
 
   if (state.viewMode === "world") {
@@ -146,7 +148,7 @@ export function goToLabsHall(): void {
   state.setOverlay("none");
   void runWarpTransition(
     {
-      code: "02 // EXHIBITION CHAMBERS",
+      code: "02 // EXHIBITION STAGE",
       label: "六大实验室",
       accent: "#E8C48E",
       secondaryAccent: "#7B78FF",

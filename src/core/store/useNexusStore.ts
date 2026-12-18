@@ -7,6 +7,8 @@ type LabModeMap = Record<LabId, number>;
 type NexusState = {
   viewMode: ViewMode;
   activeLab: LabId | null;
+  previewLab: LabId;
+  inExhibition: boolean;
   hoveredLab: LabId | null;
   coreVariant: CoreVariant;
   focusedCore: boolean;
@@ -24,6 +26,8 @@ type NexusState = {
   labPulse: number;
   enterLab: (id: LabId) => void;
   exitToWorld: () => void;
+  setPreviewLab: (id: LabId) => void;
+  setInExhibition: (active: boolean) => void;
   setHoveredLab: (id: LabId | null) => void;
   setOverlay: (id: OverlayId) => void;
   toggleOverlay: (id: Exclude<OverlayId, "none">) => void;
@@ -76,6 +80,8 @@ export function motionIsReduced(motionMode: MotionMode, systemReduced: boolean):
 export const useNexusStore = create<NexusState>((set) => ({
   viewMode: "world",
   activeLab: null,
+  previewLab: "particle",
+  inExhibition: false,
   hoveredLab: null,
   coreVariant: 0,
   focusedCore: false,
@@ -91,8 +97,10 @@ export const useNexusStore = create<NexusState>((set) => ({
   labParams: createLabParams(),
   labModes: createLabModes(),
   labPulse: 0,
-  enterLab: (id) => set({ viewMode: "lab", activeLab: id, hoveredLab: null, activeOverlay: "none" }),
-  exitToWorld: () => set({ viewMode: "world", activeLab: null, activeOverlay: "none" }),
+  enterLab: (id) => set({ viewMode: "lab", activeLab: id, previewLab: id, hoveredLab: null, activeOverlay: "none" }),
+  exitToWorld: () => set({ viewMode: "world", activeLab: null, inExhibition: false, activeOverlay: "none" }),
+  setPreviewLab: (id) => set({ previewLab: id }),
+  setInExhibition: (active) => set((state) => (state.inExhibition === active ? state : { inExhibition: active })),
   setHoveredLab: (id) => set({ hoveredLab: id }),
   setOverlay: (id) => set({ activeOverlay: id }),
   toggleOverlay: (id) => set((state) => ({ activeOverlay: state.activeOverlay === id ? "none" : id })),

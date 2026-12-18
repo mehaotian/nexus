@@ -5,7 +5,6 @@ import { Vector3 } from "three";
 import { useReducedMotion } from "../../core/performance/PerformanceManager";
 import { syncWorldScroll, worldScroll } from "../../core/scroll/scrollState";
 import { useNexusStore } from "../../core/store/useNexusStore";
-import { DiscoverySculptures } from "./DiscoverySculptures";
 import { HeroCore } from "./HeroCore";
 import { StarField } from "./StarField";
 
@@ -142,7 +141,6 @@ export function MainScene() {
 
       <StarField />
       <HeroCore />
-      <DiscoverySculptures />
     </group>
   );
 }

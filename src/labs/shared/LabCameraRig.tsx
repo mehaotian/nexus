@@ -30,8 +30,10 @@ export function LabCameraRig({
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const paused = useNexusStore((state) => state.paused);
+  const viewMode = useNexusStore((state) => state.viewMode);
   const reduced = useReducedMotion();
   const targetVec = useRef(new Vector3(...position));
+  const isPreview = viewMode === "world";
 
   useEffect(() => {
     targetVec.current.set(...position);
@@ -59,10 +61,11 @@ export function LabCameraRig({
       enableDamping
       dampingFactor={0.06}
       enablePan={false}
+      enableZoom={!isPreview}
       minDistance={minDistance}
       maxDistance={maxDistance}
-      autoRotate={autoRotate && !paused && !reduced}
-      autoRotateSpeed={autoRotateSpeed}
+      autoRotate={(isPreview || autoRotate) && !paused && !reduced}
+      autoRotateSpeed={isPreview ? 0.42 : autoRotateSpeed}
     />
   );
 }
