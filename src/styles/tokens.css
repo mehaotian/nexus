@@ -1,0 +1,19 @@
+:root {
+  --nx-void: #080d17;
+  --nx-space: #111c2b;
+  --nx-surface: #1c2c40;
+  --nx-surface-glass: rgba(17, 28, 43, 0.72);
+  --nx-border: rgba(226, 236, 245, 0.1);
+  --nx-border-strong: rgba(91, 232, 206, 0.42);
+  --nx-accent: #5be8ce;
+  --nx-electric: #6f7cff;
+  --nx-violet: #b08aff;
+  --nx-text: #e2ecf5;
+  --nx-muted: #8294a9;
+  --nx-font-display: "Space Grotesk", "Noto Sans SC", system-ui, sans-serif;
+  --nx-font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --nx-font-sans: "Inter", "Noto Sans SC", system-ui, sans-serif;
+  --nx-radius-btn: 12px;
+  --nx-radius-panel: 18px;
+  --nx-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
