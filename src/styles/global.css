@@ -145,13 +145,19 @@ input:focus-visible {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 5;
-  padding: 26px 40px 0;
+  z-index: 8;
+  padding: 22px 40px 26px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 16px;
   pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 6, 11, 0.9) 0%,
+    rgba(4, 6, 11, 0.54) 62%,
+    rgba(4, 6, 11, 0) 100%
+  );
 }
 
 .topbar-brand-group {
@@ -572,11 +578,11 @@ body.is-locked main {
   color: var(--nx-platinum);
 }
 
-/* 右侧边缘垂直星轨索引（无框） */
+/* 右侧边缘垂直星轨索引（无框，避开顶部导航栏区域） */
 .orbital-rail {
   position: absolute;
   right: 36px;
-  top: 50%;
+  top: clamp(230px, 54%, 520px);
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
@@ -1872,53 +1878,66 @@ kbd {
   font-weight: 600;
 }
 
+.gallery-card-actions button.is-dl-open {
+  color: var(--nx-gold);
+  border-color: rgba(232, 196, 142, 0.48);
+  background: rgba(232, 196, 142, 0.1);
+}
+
 .gallery-card-actions button.is-remove:hover {
   color: #f08a9a;
   border-color: rgba(240, 138, 154, 0.45);
 }
 
-.gallery-ultra-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 9px;
+.gallery-dl-menu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 10px;
   border-top: 1px solid var(--nx-border-faint);
 }
 
-.gallery-ultra-label {
+.gallery-dl-option {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--nx-radius-xs);
+  border: 1px solid rgba(232, 196, 142, 0.22);
+  background: rgba(14, 18, 28, 0.82);
+  transition: background 0.18s var(--nx-ease), border-color 0.18s var(--nx-ease), transform 0.18s var(--nx-ease);
+}
+
+.gallery-dl-option strong {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--nx-platinum);
+}
+
+.gallery-dl-option span {
+  font-family: var(--nx-font-mono);
   font-size: 10px;
-  letter-spacing: 0.12em;
   color: var(--nx-muted);
 }
 
-.gallery-ultra-btns {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.gallery-dl-option:hover:not(:disabled) {
+  background: rgba(232, 196, 142, 0.14);
+  border-color: rgba(232, 196, 142, 0.62);
+  transform: translateY(-1px);
 }
 
-.gallery-ultra-btns button {
-  padding: 4px 9px;
-  border-radius: var(--nx-radius-pill);
-  font-family: var(--nx-font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--nx-gold);
-  background: rgba(232, 196, 142, 0.08);
-  border: 1px solid rgba(232, 196, 142, 0.26);
-  transition: background 0.2s var(--nx-ease), border-color 0.2s var(--nx-ease), color 0.2s var(--nx-ease);
+.gallery-dl-option:hover:not(:disabled) strong {
+  color: var(--nx-gold-bright);
 }
 
-.gallery-ultra-btns button:hover:not(:disabled) {
-  color: var(--nx-void);
-  background: var(--nx-gold);
-  border-color: var(--nx-gold);
+.gallery-dl-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* =========================================================
-   空间全息跃迁光幕 (WarpTransition)
+   实时星际超空间跃迁隧道 (WarpTransition)
    ========================================================= */
 
 .warp-overlay {
@@ -1928,110 +1947,103 @@ kbd {
   z-index: 32;
   display: grid;
   place-items: center;
-  pointer-events: none;
+  pointer-events: auto;
   overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.22s var(--nx-ease);
+}
+
+.warp-overlay.is-in,
+.warp-overlay.is-hold {
+  opacity: 1;
+}
+
+.warp-overlay.is-out {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.warp-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .warp-flash {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   background: radial-gradient(
     circle at 50% 50%,
-    rgba(232, 196, 142, 0.18),
-    rgba(4, 6, 11, 0.88) 60%,
-    #04060b 100%
+    rgba(232, 196, 142, 0.16) 0%,
+    rgba(10, 14, 24, 0.24) 46%,
+    rgba(4, 6, 11, 0.64) 100%
   );
-  opacity: 0;
-}
-
-.warp-overlay.is-in .warp-flash {
-  animation: nx-warp-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
-}
-
-.warp-overlay.is-out .warp-flash {
-  animation: nx-warp-out 0.28s var(--nx-ease) forwards;
-}
-
-.warp-overlay.is-out .warp-readout {
-  animation: nx-warp-readout-out 0.24s var(--nx-ease) forwards;
-}
-
-@keyframes nx-warp-readout-out {
-  from { opacity: 1; transform: scale(1); }
-  to { opacity: 0; transform: scale(1.06); }
+  opacity: 0.85;
 }
 
 .warp-ring {
   position: absolute;
   border-radius: 50%;
-  border: 1px solid rgba(232, 196, 142, 0.52);
-  box-shadow: 0 0 28px rgba(232, 196, 142, 0.24);
+  border: 1px solid rgba(232, 196, 142, 0.42);
+  box-shadow: 0 0 36px rgba(232, 196, 142, 0.22);
+  pointer-events: none;
 }
 
 .warp-ring-outer {
-  width: 220px;
-  height: 220px;
-  animation: nx-warp-ring 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  width: 240px;
+  height: 240px;
+  animation: nx-warp-ring 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .warp-ring-inner {
-  width: 110px;
-  height: 110px;
+  width: 116px;
+  height: 116px;
   border-style: dashed;
-  border-color: rgba(123, 120, 255, 0.5);
-  animation: nx-warp-ring 0.42s 0.04s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.warp-scanline {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--nx-gold), transparent);
-  box-shadow: 0 0 18px rgba(232, 196, 142, 0.8);
-  animation: nx-warp-scan 0.44s linear forwards;
+  border-color: rgba(123, 120, 255, 0.48);
+  animation: nx-warp-ring 0.58s 0.06s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .warp-readout {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding: 16px 30px;
+  padding: 18px 34px;
   border-radius: var(--nx-radius-md);
-  background: rgba(10, 13, 22, 0.72);
+  background: rgba(6, 9, 17, 0.72);
   backdrop-filter: var(--nx-blur);
-  border: 1px solid rgba(232, 196, 142, 0.34);
+  border: 1px solid rgba(232, 196, 142, 0.32);
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.55);
+  transition: transform 0.28s var(--nx-ease), opacity 0.24s var(--nx-ease);
+}
+
+.warp-overlay.is-out .warp-readout {
+  opacity: 0;
+  transform: scale(1.08);
 }
 
 .warp-code {
   font-family: var(--nx-font-mono);
   font-size: 10px;
-  letter-spacing: 0.24em;
+  letter-spacing: 0.26em;
   color: var(--nx-gold);
 }
 
 .warp-readout strong {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 400;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   color: var(--nx-platinum);
 }
 
-@keyframes nx-warp-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes nx-warp-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-
 @keyframes nx-warp-ring {
-  0% { transform: scale(0.35); opacity: 0.95; }
-  100% { transform: scale(5.6); opacity: 0; }
+  0% { transform: scale(0.32); opacity: 0.92; }
+  100% { transform: scale(6.2); opacity: 0; }
 }
 
 @keyframes nx-warp-scan {
@@ -2187,20 +2199,26 @@ kbd {
 }
 
 /* =========================================================
-   响应式适配（<= 1080px / <= 820px 严格零横向溢出）
+   响应式适配（<= 1180px 保留中央三维走廊 / <= 860px 移动单栏零溢出）
    ========================================================= */
 
-@media (max-width: 1080px) {
+@media (max-width: 1180px) {
   .chamber-matrix {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-bottom: 0;
+    grid-template-columns: minmax(216px, 286px) minmax(220px, 1fr) minmax(216px, 286px);
+    column-gap: 16px;
+    row-gap: 14px;
   }
 
-  .chamber-placard:nth-child(n) {
-    grid-column: auto;
-    grid-row: auto;
-    margin-top: 0;
-    margin-bottom: 0;
+  .chamber-placard {
+    padding: 16px 14px 14px;
+    gap: 10px;
+  }
+
+  .chamber-placard:nth-child(2),
+  .chamber-placard:nth-child(4),
+  .chamber-placard:nth-child(6) {
+    margin-top: 24px;
+    margin-bottom: -24px;
   }
 
   .depth-rail {
@@ -2209,8 +2227,8 @@ kbd {
 
   .hero,
   .discovery {
-    padding-left: 32px;
-    padding-right: 32px;
+    padding-left: 28px;
+    padding-right: 28px;
   }
 
   .orbital-rail {
@@ -2219,6 +2237,20 @@ kbd {
 
   .orbital-tagline {
     display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .chamber-matrix {
+    grid-template-columns: 1fr;
+    padding-bottom: 0;
+  }
+
+  .chamber-placard:nth-child(n) {
+    grid-column: auto;
+    grid-row: auto;
+    margin-top: 0;
+    margin-bottom: 0;
   }
 }
 

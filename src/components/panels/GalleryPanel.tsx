@@ -10,6 +10,7 @@ import {
 } from "../../core/gallery/ultraExport";
 import { enterLab, restoreLabSnapshot } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
+import { LAB_REGISTRY } from "../../labs/registry";
 import type { LabId } from "../../types/nexus";
 import { OverlayFrame } from "./OverlayFrame";
 
@@ -19,9 +20,8 @@ type GalleryExportState = {
   labName: string;
   preset: ExportPreset;
   phase: "preparing" | "rendering" | "done" | "error";
-  done: number;
-  total: number;
-  message?: string;
+  percent: number;
+  stageText: string;
 };
 
 /**
@@ -34,14 +34,7 @@ function formatStamp(timestamp: number): string {
 }
 
 /**
- * 等待指定毫秒数，供场景跃迁或首帧稳定时使用。
- */
-function delayMs(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
-/**
- * 等待连续数个动画帧渲染完成，确保参数更新已写入三维画布。
+ * 等待连续数个浏览器动画帧，保证目标实验室完成首次绘制后再执行无缝超清导出。
  */
 async function waitFrames(count: number): Promise<void> {
   for (let i = 0; i < count; i += 1) {
@@ -50,27 +43,34 @@ async function waitFrames(count: number): Promise<void> {
 }
 
 /**
- * 轮询等待目标实验室场景完成挂载与首帧稳定，以便精准执行 2K/4K/8K 超清渲染。
+ * 确保画廊作品对应的实验室模块已加载并激活，且首帧已完成渲染。
  */
-async function waitForLabSceneReady(labId: LabId, needsSwitch: boolean): Promise<void> {
-  const deadline = performance.now() + 2600;
-  while (performance.now() < deadline) {
-    const state = useNexusStore.getState();
-    if (state.viewMode === "lab" && state.activeLab === labId) break;
-    await delayMs(60);
+async function prepareLabForExport(item: GalleryItem): Promise<void> {
+  const store = useNexusStore.getState();
+  const alreadyInLab = store.viewMode === "lab" && store.activeLab === item.labId;
+
+  store.setLabMode(item.labId, item.modeIndex);
+  store.setLabParam(item.labId, "intensity", item.params.intensity);
+  store.setLabParam(item.labId, "speed", item.params.speed);
+  store.setLabParam(item.labId, "detail", item.params.detail);
+
+  if (!alreadyInLab) {
+    await LAB_REGISTRY[item.labId].loadScene().catch(() => undefined);
+    store.enterLab(item.labId);
   }
-  await delayMs(needsSwitch ? 520 : 180);
-  await waitFrames(4);
+  store.setOverlay("none");
+  await waitFrames(alreadyInLab ? 4 : 8);
 }
 
 /**
- * 作品画廊档案面板：支持预览三维快照、还原参数、下载快照及一键切入场景完成原生 2K / 4K / 8K 超清 PNG 导出。
+ * 作品画廊档案面板：支持预览快照、一键还原参数，以及在点击「下载」时按需选择 原图 / 2K / 4K / 8K 无缝画质。
  */
 export function GalleryPanel() {
   const items = useGalleryStore((state) => state.items);
   const removeItem = useGalleryStore((state) => state.removeItem);
   const clearAll = useGalleryStore((state) => state.clearAll);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [openDownloadId, setOpenDownloadId] = useState<string | null>(null);
   const [exportState, setExportState] = useState<GalleryExportState | null>(null);
   const clearTimerRef = useRef<number>(0);
 
@@ -81,9 +81,9 @@ export function GalleryPanel() {
   }, []);
 
   /**
-   * 针对画廊中的某张作品自动还原其实验场景与完整参数，并在首帧稳定后输出 2K / 4K / 8K 原生无损 PNG。
+   * 选择 2K / 4K / 8K 画质下载：无缝恢复该作品对应场景与参数，执行单通道无拼缝超清渲染并导出 PNG。
    */
-  const handleCardUltraExport = async (item: GalleryItem, preset: ExportPreset) => {
+  const handleQualityDownload = async (item: GalleryItem, preset: ExportPreset) => {
     if (isUltraExporting()) return;
     if (clearTimerRef.current) {
       window.clearTimeout(clearTimerRef.current);
@@ -91,46 +91,25 @@ export function GalleryPanel() {
     }
 
     const spec = EXPORT_SPECS[preset];
-    const totalTiles = spec.tiles * spec.tiles;
-    const store = useNexusStore.getState();
-    const alreadyInLab = store.viewMode === "lab" && store.activeLab === item.labId;
-
+    setOpenDownloadId(null);
     setExportState({
       labName: item.labName,
       preset,
       phase: "preparing",
-      done: 0,
-      total: totalTiles,
+      percent: 10,
+      stageText: `正在还原「${item.labName}」场景参数…`,
     });
     playTick("mid");
 
-    if (alreadyInLab) {
-      store.setLabMode(item.labId, item.modeIndex);
-      store.setLabParam(item.labId, "intensity", item.params.intensity);
-      store.setLabParam(item.labId, "speed", item.params.speed);
-      store.setLabParam(item.labId, "detail", item.params.detail);
-      store.setOverlay("none");
-    } else {
-      restoreLabSnapshot(item.labId, item.modeIndex, item.params);
-    }
-
     try {
-      await waitForLabSceneReady(item.labId, !alreadyInLab);
-      setExportState({
-        labName: item.labName,
-        preset,
-        phase: "rendering",
-        done: 0,
-        total: totalTiles,
-      });
-
-      await renderUltraHdPng(preset, `nexus-${item.labId}`, (done, total) => {
+      await prepareLabForExport(item);
+      await renderUltraHdPng(preset, `nexus-${item.labId}`, (percent, stageText) => {
         setExportState({
           labName: item.labName,
           preset,
           phase: "rendering",
-          done,
-          total,
+          percent,
+          stageText,
         });
       });
 
@@ -139,8 +118,8 @@ export function GalleryPanel() {
         labName: item.labName,
         preset,
         phase: "done",
-        done: totalTiles,
-        total: totalTiles,
+        percent: 100,
+        stageText: `已下载「${item.labName}」${spec.label} 无缝 PNG (${spec.width}×${spec.height})`,
       });
       clearTimerRef.current = window.setTimeout(() => setExportState(null), 3200);
     } catch (err) {
@@ -149,12 +128,20 @@ export function GalleryPanel() {
         labName: item.labName,
         preset,
         phase: "error",
-        done: 0,
-        total: totalTiles,
-        message: msg,
+        percent: 0,
+        stageText: msg,
       });
       clearTimerRef.current = window.setTimeout(() => setExportState(null), 3600);
     }
+  };
+
+  /**
+   * 下载画廊中保存的即时预览原图。
+   */
+  const handleQuickDownload = (item: GalleryItem) => {
+    setOpenDownloadId(null);
+    downloadSnapshot(item.thumbnail, `nexus-${item.labId}-${item.createdAt}.jpg`);
+    playTick("mid");
   };
 
   const isBusy = exportState?.phase === "preparing" || exportState?.phase === "rendering";
@@ -165,7 +152,7 @@ export function GalleryPanel() {
         {items.length === 0 ? (
           <div className="empty-state gallery-empty">
             <p>ARCHIVE EMPTY // 尚未定格作品</p>
-            <span>进入任意实验室后，点击「存画廊」或按 S 键即可保存当前画面与完整参数组合，并支持随时导出 2K / 4K / 8K 原生无损大图。</span>
+            <span>进入任意实验室后，点击「快照」或按 S 键保存作品；在画廊下载时可自由选择标准图或 2K / 4K / 8K 无缝超清 PNG。</span>
             <button
               type="button"
               className="gallery-cta"
@@ -178,7 +165,7 @@ export function GalleryPanel() {
         ) : (
           <div className="gallery-body">
             <div className="gallery-toolbar">
-              <span className="gallery-count">已存档 {items.length} / 24 帧 · 支持还原场景直接渲染 2K / 4K / 8K</span>
+              <span className="gallery-count">已存档 {items.length} / 24 帧 · 点击卡片「下载」可选 2K / 4K / 8K 画质</span>
               {confirmClear ? (
                 <div className="gallery-confirm">
                   <span>确认清空全部快照？</span>
@@ -214,6 +201,7 @@ export function GalleryPanel() {
             <div className="gallery-grid">
               {items.map((item) => {
                 const cardStyle = { "--lab-accent": item.accent } as CSSProperties;
+                const menuOpen = openDownloadId === item.id;
                 return (
                   <article key={item.id} className="gallery-card" style={cardStyle} onPointerEnter={playHover}>
                     <div className="gallery-thumb">
@@ -239,25 +227,29 @@ export function GalleryPanel() {
                           type="button"
                           className="is-restore"
                           data-cursor="还原参数"
-                          onClick={() => restoreLabSnapshot(item.labId, item.modeIndex, item.params)}
+                          onClick={() => restoreLabSnapshot(item.labId as LabId, item.modeIndex, item.params)}
                         >
                           还原参数 ↗
                         </button>
                         <button
                           type="button"
-                          data-cursor="下载快照"
+                          className={menuOpen ? "is-dl-open" : undefined}
+                          aria-expanded={menuOpen}
+                          disabled={isBusy}
+                          data-cursor="选择画质"
                           onClick={() => {
-                            downloadSnapshot(item.thumbnail, `nexus-${item.labId}-${item.createdAt}.jpg`);
-                            playTick("mid");
+                            setOpenDownloadId(menuOpen ? null : item.id);
+                            playTick("low");
                           }}
                         >
-                          下载快照
+                          下载 {menuOpen ? "▴" : "▾"}
                         </button>
                         <button
                           type="button"
                           className="is-remove"
                           data-cursor="删除"
                           onClick={() => {
+                            if (menuOpen) setOpenDownloadId(null);
                             removeItem(item.id);
                             playTick("low");
                           }}
@@ -266,26 +258,37 @@ export function GalleryPanel() {
                         </button>
                       </div>
 
-                      <div className="gallery-ultra-row" role="group" aria-label={`导出 ${item.labName} 超清无损图像`}>
-                        <span className="gallery-ultra-label">导出超清</span>
-                        <div className="gallery-ultra-btns">
+                      {menuOpen ? (
+                        <div className="gallery-dl-menu" role="menu" aria-label={`选择 ${item.labName} 下载画质`}>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="gallery-dl-option"
+                            onClick={() => handleQuickDownload(item)}
+                          >
+                            <strong>标准快照</strong>
+                            <span>即刻下载 JPG</span>
+                          </button>
                           {EXPORT_PRESETS.map((preset) => {
                             const spec = EXPORT_SPECS[preset];
                             return (
                               <button
                                 key={preset}
                                 type="button"
+                                role="menuitem"
+                                className="gallery-dl-option"
                                 disabled={isBusy}
-                                title={`还原场景参数并渲染导出 ${spec.label} (${spec.width}×${spec.height}) PNG`}
-                                data-cursor={`导出 ${spec.label}`}
-                                onClick={() => void handleCardUltraExport(item, preset)}
+                                onClick={() => void handleQualityDownload(item, preset)}
                               >
-                                {spec.label}
+                                <strong>{spec.label} 超清</strong>
+                                <span>
+                                  {spec.width} × {spec.height} PNG
+                                </span>
                               </button>
                             );
                           })}
                         </div>
-                      </div>
+                      ) : null}
                     </div>
                   </article>
                 );
@@ -301,11 +304,10 @@ export function GalleryPanel() {
 }
 
 /**
- * 渲染画廊触发原生 2K / 4K / 8K 还原重绘导出时的全局顶部实时进度浮窗。
+ * 渲染画廊单通道超清下载时的顶部进度浮窗。
  */
 function GalleryExportPill({ state }: { state: GalleryExportState }) {
-  const spec = EXPORT_SPECS[state.preset];
-  const ratio = state.total > 0 ? Math.min(1, state.done / state.total) : 0;
+  const ratio = Math.min(1, Math.max(0, state.percent / 100));
 
   return (
     <div className="ultra-progress-pill" role="status" aria-live="polite">
@@ -320,22 +322,11 @@ function GalleryExportPill({ state }: { state: GalleryExportState }) {
           }
           aria-hidden="true"
         />
-        <span>
-          {state.phase === "preparing"
-            ? `正在还原「${state.labName}」场景参数并校准首帧…`
-            : state.phase === "rendering"
-              ? `正在分块超清渲染 ${spec.label} (${spec.width}×${spec.height}) · ${state.done} / ${state.total}`
-              : state.phase === "done"
-                ? `已导出「${state.labName}」${spec.label} 原生无损 PNG (${spec.width}×${spec.height})`
-                : state.message ?? "超清导出失败"}
-        </span>
+        <span>{state.stageText}</span>
       </div>
       {state.phase === "rendering" || state.phase === "preparing" ? (
         <div className="ultra-progress-track">
-          <span
-            className="ultra-progress-fill"
-            style={{ transform: `scaleX(${(state.phase === "preparing" ? 0.08 : ratio).toFixed(4)})` }}
-          />
+          <span className="ultra-progress-fill" style={{ transform: `scaleX(${ratio.toFixed(4)})` }} />
         </div>
       ) : null}
     </div>

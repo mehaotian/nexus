@@ -4,52 +4,66 @@ import type { LabId, LabParams } from "../../types/nexus";
 import { playSnapshot, playTick, playWarp, unlockSound } from "../audio/sound";
 import { useGalleryStore } from "../gallery/galleryStore";
 import { reducedMotionNow, useNexusStore } from "../store/useNexusStore";
-import { useWarpStore } from "../store/useWarpStore";
+import { type WarpDirection, useWarpStore } from "../store/useWarpStore";
 
-let swapTimer = 0;
-let endTimer = 0;
+let warpTicket = 0;
 
 /**
- * 清理尚未完成的跃迁定时器，防止连续快速切换导致状态错位。
+ * 等待指定毫秒数。
  */
-function clearWarpTimers(): void {
-  if (swapTimer) {
-    window.clearTimeout(swapTimer);
-    swapTimer = 0;
-  }
-  if (endTimer) {
-    window.clearTimeout(endTimer);
-    endTimer = 0;
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+/**
+ * 等待连续数个浏览器动画帧，确保新实验室的 WebGL 着色器编译与首帧渲染完成后再揭开跃迁光幕。
+ */
+async function waitRenderFrames(count: number): Promise<void> {
+  for (let i = 0; i < count; i += 1) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   }
 }
 
 /**
- * 执行带空间全息跃迁过渡的场景切换；减弱动效模式下立即直切。
+ * 执行带真实预加载同步的星际跃迁转场：先加速进入跃迁隧道，待目标场景模块加载并渲染首帧后再丝滑减速揭幕。
  */
-function runWarpTransition(
-  payload: { code: string; label: string; accent: string; direction: "in" | "out" | "switch" },
+async function runWarpTransition(
+  payload: { code: string; label: string; accent: string; direction: WarpDirection },
+  preload: (() => Promise<unknown>) | null,
   commit: () => void,
-): void {
-  clearWarpTimers();
+): Promise<void> {
+  const ticket = ++warpTicket;
   playWarp(payload.direction);
 
   if (reducedMotionNow()) {
+    if (preload) await preload().catch(() => undefined);
+    if (ticket !== warpTicket) return;
     commit();
     useWarpStore.getState().setPhase("idle");
     return;
   }
 
-  const warp = useWarpStore.getState();
-  warp.startWarp({ code: payload.code, label: payload.label, accent: payload.accent });
+  useWarpStore.getState().startWarp(payload);
 
-  swapTimer = window.setTimeout(() => {
-    commit();
-    useWarpStore.getState().setPhase("out");
-  }, 190);
+  // 跃迁加速阶段与目标实验室代码包预加载并行执行
+  const preloadPromise = preload ? preload().catch(() => undefined) : Promise.resolve();
+  await sleep(240);
+  if (ticket !== warpTicket) return;
 
-  endTimer = window.setTimeout(() => {
-    useWarpStore.getState().setPhase("idle");
-  }, 470);
+  useWarpStore.getState().setPhase("hold");
+  await preloadPromise;
+  if (ticket !== warpTicket) return;
+
+  // 在完全遮蔽的跃迁峰值切换场景，并等待新场景完成挂载与首帧绘制
+  commit();
+  await waitRenderFrames(4);
+  if (ticket !== warpTicket) return;
+
+  useWarpStore.getState().setPhase("out");
+  await sleep(360);
+  if (ticket !== warpTicket) return;
+
+  useWarpStore.getState().setPhase("idle");
 }
 
 /**
@@ -75,13 +89,14 @@ export function exitToWorld(): void {
     return;
   }
 
-  runWarpTransition(
+  void runWarpTransition(
     {
       code: "SECTOR 001 // ORBITAL CORE",
       label: "返回主世界空间",
-      accent: "#38F8D4",
+      accent: "#E8C48E",
       direction: "out",
     },
+    null,
     () => {
       useNexusStore.getState().exitToWorld();
       window.scrollTo({ top: 0, behavior: "auto" });
@@ -90,7 +105,7 @@ export function exitToWorld(): void {
 }
 
 /**
- * 进入一个实验室，并在全息跃迁峰值切换场景与收起浮层。
+ * 进入一个实验室：预加载对应实验包，在星际跃迁隧道峰值完成切换，绝不闪现首页。
  */
 export function enterLab(id: LabId): void {
   const state = useNexusStore.getState();
@@ -100,16 +115,17 @@ export function enterLab(id: LabId): void {
     return;
   }
 
-  const direction = state.viewMode === "lab" ? "switch" : "in";
+  const direction: WarpDirection = state.viewMode === "lab" ? "switch" : "in";
   state.setOverlay("none");
 
-  runWarpTransition(
+  void runWarpTransition(
     {
       code: `${lab.index} ${lab.code}`,
       label: `跃迁至 · ${lab.name}`,
       accent: lab.accent,
       direction,
     },
+    () => lab.loadScene(),
     () => {
       useNexusStore.getState().enterLab(id);
     },
@@ -194,7 +210,7 @@ export function useShortcuts(): void {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      clearWarpTimers();
+      warpTicket += 1;
     };
   }, []);
 }

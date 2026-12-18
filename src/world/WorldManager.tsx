@@ -5,7 +5,8 @@ import { LAB_REGISTRY } from "../labs/registry";
 import { MainScene } from "./scenes/MainScene";
 
 /**
- * 在同一个 Canvas 里切换主世界和当前实验室，离开的场景会卸载。
+ * 在同一个 Canvas 里切换主世界和当前实验室。
+ * 实验室异步加载期间使用空兜底（由星际跃迁层无缝承接），严禁回退渲染 MainScene 导致闪现首页！
  */
 export function WorldManager() {
   const viewMode = useNexusStore((state) => state.viewMode);
@@ -19,7 +20,7 @@ export function WorldManager() {
   if (!Scene) return <MainScene />;
 
   return (
-    <Suspense fallback={<MainScene />}>
+    <Suspense fallback={null}>
       <Scene />
     </Suspense>
   );
