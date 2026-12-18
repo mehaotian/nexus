@@ -114,6 +114,22 @@ export function DiscoveryIndex() {
             );
           })}
         </nav>
+
+        <footer className="site-icp" aria-label="站点备案信息">
+          <span className="site-icp-brand">artifind.art</span>
+          <span className="site-icp-sep" aria-hidden="true">
+            ·
+          </span>
+          <a
+            className="site-icp-link"
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-cursor="工信部备案查询"
+          >
+            冀ICP备16015192号-3
+          </a>
+        </footer>
       </div>
     </section>
   );

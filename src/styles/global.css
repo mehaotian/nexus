@@ -775,10 +775,10 @@ body.is-locked main {
   position: relative;
   z-index: 1;
   width: 100%;
-  padding: 0 clamp(28px, 4.5vw, 64px) 26px;
+  padding: 0 clamp(28px, 4.5vw, 64px) 16px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 18px;
   pointer-events: none;
   opacity: 0.75;
   transform: translateY(10px);
@@ -953,6 +953,39 @@ body.is-locked main {
 
 .exhibit-slot.is-active .exhibit-slot-bar {
   transform: scaleX(1);
+}
+
+/* 底部极简合规 ICP 备案信息栏 */
+.site-icp {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(238, 243, 250, 0.06);
+  font-family: var(--nx-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: rgba(164, 176, 198, 0.44);
+}
+
+.site-icp-brand {
+  text-transform: lowercase;
+}
+
+.site-icp-sep {
+  opacity: 0.45;
+}
+
+.site-icp-link {
+  color: rgba(186, 198, 220, 0.56);
+  text-decoration: none;
+  transition: color 0.24s var(--nx-ease);
+}
+
+.site-icp-link:hover {
+  color: var(--nx-gold-bright);
 }
 
 @media (max-width: 900px) {
