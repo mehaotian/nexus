@@ -28,9 +28,9 @@ export function Grade() {
       <Bloom
         ref={bloomRef}
         mipmapBlur
-        luminanceThreshold={0.92}
-        luminanceSmoothing={0.18}
-        radius={0.58}
+        luminanceThreshold={0.84}
+        luminanceSmoothing={0.22}
+        radius={0.54}
         intensity={baseIntensity}
       />
       <Vignette eskil={false} offset={0.26} darkness={tier === "high" ? 0.62 : 0.46} />

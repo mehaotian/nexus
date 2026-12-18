@@ -49,27 +49,27 @@ function seededRandom(seed: number): number {
 }
 
 /**
- * 将 0~1 的频段位置与实时能量映射为纯正线性色彩空间的深海蓝宝石 → 紫罗兰玫红 → 香槟暖金交响声光色温。
- * 使用闭合余弦色带绕过互补色灰区，避免蓝金直插产生浑浊灰调。
+ * 将 0~1 的频段位置与实时能量映射为通透发光的冰晶蓝 → 樱花珠光粉 → 暖香槟金声光色温。
+ * 使用闭合余弦色带绕过蓝金互补灰区，既保留梦幻粉金高光又保持深空极致通透。
  */
 function writeSpectrumColor(target: Color, bandNorm: number, energy: number, mode: number, shock: number): void {
-  // 线性空间高纯度宝石色（经 sRGB 伽马映射后呈现清透深邃的宝石蓝 / 紫玫 / 暖金，绝不发灰发粉）
-  const cSapphireR = 0.05;
-  const cSapphireG = 0.22;
-  const cSapphireB = 0.98;
+  // 梦幻珠光高通透色标：冰晶蓝宝石 / 樱花霓虹粉 / 暖珍珠香槟金
+  const cIceBlueR = 0.36;
+  const cIceBlueG = 0.66;
+  const cIceBlueB = 1.48;
 
-  const cOrchidR = 0.76;
-  const cOrchidG = 0.1;
-  const cOrchidB = 0.86;
+  const cSakuraR = 1.44;
+  const cSakuraG = 0.54;
+  const cSakuraB = 1.24;
 
-  const cGoldR = 0.98;
-  const cGoldG = 0.46;
-  const cGoldB = 0.08;
+  const cPearlGoldR = 1.44;
+  const cPearlGoldG = 1.06;
+  const cPearlGoldB = 0.72;
 
   const safeEnergy = Math.min(1.0, Math.max(0, Number.isFinite(energy) ? energy : 0));
   const safeShock = Math.min(1.0, Math.max(0, Number.isFinite(shock) ? shock : 0));
-  const phase = (bandNorm + (mode === 1 ? 0.16 : mode === 2 ? 0.32 : 0) + safeEnergy * 0.14) % 1;
-  // 周期平滑波：蓝宝石(0) → 紫罗兰(0.5) → 香槟金(1) → 紫罗兰(0.5) → 蓝宝石(0)，全程绕开灰区且 360° 无缝闭合
+  const phase = (bandNorm + (mode === 1 ? 0.16 : mode === 2 ? 0.32 : 0) + safeEnergy * 0.16) % 1;
+  // 周期平滑波：冰晶蓝(0) → 樱花粉(0.5) → 珍珠金(1) → 樱花粉(0.5) → 冰晶蓝(0)，360° 无缝绕开灰区
   const u = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
   let r: number;
   let g: number;
@@ -77,17 +77,17 @@ function writeSpectrumColor(target: Color, bandNorm: number, energy: number, mod
 
   if (u < 0.5) {
     const t = u * 2;
-    r = cSapphireR + (cOrchidR - cSapphireR) * t;
-    g = cSapphireG + (cOrchidG - cSapphireG) * t;
-    b = cSapphireB + (cOrchidB - cSapphireB) * t;
+    r = cIceBlueR + (cSakuraR - cIceBlueR) * t;
+    g = cIceBlueG + (cSakuraG - cIceBlueG) * t;
+    b = cIceBlueB + (cSakuraB - cIceBlueB) * t;
   } else {
     const t = (u - 0.5) * 2;
-    r = cOrchidR + (cGoldR - cOrchidR) * t;
-    g = cOrchidG + (cGoldG - cOrchidG) * t;
-    b = cOrchidB + (cGoldB - cOrchidB) * t;
+    r = cSakuraR + (cPearlGoldR - cSakuraR) * t;
+    g = cSakuraG + (cPearlGoldG - cSakuraG) * t;
+    b = cSakuraB + (cPearlGoldB - cSakuraB) * t;
   }
 
-  const boost = 0.46 + safeEnergy * 0.52 + safeShock * 0.22;
+  const boost = 0.44 + safeEnergy * 0.62 + safeShock * 0.28;
   target.setRGB(r * boost, g * boost, b * boost);
 }
 
@@ -257,7 +257,7 @@ export default function AudioScene() {
       baseY[i] = y;
       bandIndex[i] = i % SPECTRUM_BANDS;
       phases[i] = r4 * Math.PI * 2;
-      sizes[i] = 0.65 + r5 * 1.15;
+      sizes[i] = 0.95 + r5 * 1.65;
     }
 
     stardust.setAttribute("position", new BufferAttribute(positions, 3));
@@ -454,9 +454,9 @@ export default function AudioScene() {
         const angle = (i / SPECTRUM_BANDS) * Math.PI * 2 + ringSpin;
         const energy = bands[i];
 
-        // 外环纤细声学晶刃（合理限幅柱高，避免高频峰值捅穿视口并引发全屏泛白）
+        // 外环纤细声学晶刃（保持优美律动张力同时防止高频峰值冲出顶边过曝）
         const clampedEnergy = Math.min(1.0, Math.max(0, Number.isFinite(energy) ? energy : 0));
-        const outerH = 0.24 + clampedEnergy * (1.58 + intensityNorm * 0.68);
+        const outerH = 0.28 + clampedEnergy * (1.92 + intensityNorm * 0.78);
         dummyObj.position.set(Math.cos(angle) * OUTER_RADIUS, FLOOR_Y, Math.sin(angle) * OUTER_RADIUS);
         dummyObj.rotation.set(0, -angle + Math.PI * 0.5, 0);
         dummyObj.scale.set(0.084, outerH, 0.135);
@@ -630,19 +630,19 @@ export default function AudioScene() {
         onClick={handleArenaClick}
       />
 
-      {/* 中央精密三轨谐振细光环（香槟金 + 铂白 + 紫罗兰） */}
+      {/* 中央精密三轨谐振细光环（珍珠香槟金 + 冰晶蓝白 + 樱花珠光粉） */}
       <group ref={haloGroupRef} position={[0, 0.28, 0]}>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[1.54, 0.009, 12, 128]} />
-          <meshBasicMaterial color={[1.18, 0.96, 0.66]} toneMapped={false} transparent opacity={0.72} />
+          <torusGeometry args={[1.54, 0.0095, 12, 128]} />
+          <meshBasicMaterial color={[1.45, 1.18, 0.86]} toneMapped={false} transparent opacity={0.82} />
         </mesh>
         <mesh rotation={[0.45, Math.PI / 3, 0]}>
-          <torusGeometry args={[1.72, 0.007, 12, 128]} />
-          <meshBasicMaterial color={[0.88, 1.0, 1.28]} toneMapped={false} transparent opacity={0.52} />
+          <torusGeometry args={[1.72, 0.0075, 12, 128]} />
+          <meshBasicMaterial color={[0.96, 1.14, 1.48]} toneMapped={false} transparent opacity={0.62} />
         </mesh>
         <mesh rotation={[-0.62, -Math.PI / 4, 0.2]}>
-          <torusGeometry args={[1.92, 0.0055, 12, 128]} />
-          <meshBasicMaterial color={[1.15, 0.58, 1.12]} toneMapped={false} transparent opacity={0.4} />
+          <torusGeometry args={[1.92, 0.006, 12, 128]} />
+          <meshBasicMaterial color={[1.46, 0.78, 1.38]} toneMapped={false} transparent opacity={0.54} />
         </mesh>
       </group>
 
