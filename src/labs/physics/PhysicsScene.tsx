@@ -1,3 +1,4 @@
+import { Environment, Lightformer } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import {
@@ -5,11 +6,9 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  DataTexture,
   DoubleSide,
   DynamicDrawUsage,
   EdgesGeometry,
-  EquirectangularReflectionMapping,
   IcosahedronGeometry,
   InstancedMesh,
   LineBasicMaterial,
@@ -17,21 +16,15 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   OctahedronGeometry,
   Plane,
-  PMREMGenerator,
   Quaternion,
   Raycaster,
-  RGBAFormat,
   ShaderMaterial,
   SphereGeometry,
   TorusGeometry,
-  UnsignedByteType,
   Vector3,
-  type Texture,
-  type WebGLRenderer,
-  type WebGLRenderTarget,
 } from "three";
 import { playTick } from "../../core/audio/sound";
 import { useReducedMotion } from "../../core/performance/PerformanceManager";
@@ -49,83 +42,22 @@ import {
 const CORE_OFFSET_QUAT = new Quaternion().setFromAxisAngle(new Vector3(0.58, 0.72, 0.38).normalize(), Math.PI / 4);
 
 const SHELL_PALETTE = [
-  new Color("#b8c9de"),
-  new Color("#52f0d4"),
-  new Color("#a788ff"),
+  new Color("#323d52"),
+  new Color("#d6b278"),
+  new Color("#2f7e72"),
 ] as const;
 
 const CORE_BASE_PALETTE = [
-  new Color(0.24, 0.56, 0.62),
-  new Color(0.18, 0.62, 0.54),
-  new Color(0.42, 0.28, 0.66),
+  new Color(0.28, 0.36, 0.52),
+  new Color(0.68, 0.54, 0.34),
+  new Color(0.2, 0.62, 0.54),
 ] as const;
 
 const CORE_FLASH_PALETTE = [
-  new Color(1.45, 2.35, 2.25),
-  new Color(0.85, 2.55, 2.15),
-  new Color(1.85, 1.15, 2.65),
+  new Color(1.55, 1.72, 2.0),
+  new Color(1.85, 1.48, 0.96),
+  new Color(0.75, 1.95, 1.65),
 ] as const;
-
-/**
- * 在内存中离线合成一张科幻金属棚拍反射环境贴图，让高金属度多面体无需外网 HDR 也能呈现锐利光泽。
- */
-function createCyberEnvMap(gl: WebGLRenderer): { envMap: Texture; target: WebGLRenderTarget; source: DataTexture } {
-  const width = 64;
-  const height = 32;
-  const data = new Uint8Array(width * height * 4);
-
-  for (let y = 0; y < height; y += 1) {
-    const v = y / (height - 1);
-    for (let x = 0; x < width; x += 1) {
-      const u = x / (width - 1);
-      const idx = (y * width + x) * 4;
-
-      // 基础深空暗蓝
-      let r = 14;
-      let g = 22;
-      let b = 40;
-
-      // 顶部银白高光带
-      const topStrip = Math.exp(-Math.pow((v - 0.14) * 7.5, 2));
-      r += topStrip * 220;
-      g += topStrip * 232;
-      b += topStrip * 255;
-
-      // 赤道青色霓虹带
-      const cyanBand = Math.exp(-Math.pow((v - 0.52) * 8.5, 2)) * (0.55 + 0.45 * Math.cos(u * Math.PI * 2));
-      r += cyanBand * 52;
-      g += cyanBand * 238;
-      b += cyanBand * 218;
-
-      // 另一侧量子紫边缘带
-      const violetBand = Math.exp(-Math.pow((v - 0.46) * 7.0, 2)) * (0.55 - 0.45 * Math.cos(u * Math.PI * 2));
-      r += violetBand * 165;
-      g += violetBand * 98;
-      b += violetBand * 255;
-
-      // 底部微弱冷银补光
-      const bottomBounce = Math.exp(-Math.pow((v - 0.86) * 6.0, 2));
-      r += bottomBounce * 40;
-      g += bottomBounce * 68;
-      b += bottomBounce * 96;
-
-      data[idx] = Math.min(255, Math.round(r));
-      data[idx + 1] = Math.min(255, Math.round(g));
-      data[idx + 2] = Math.min(255, Math.round(b));
-      data[idx + 3] = 255;
-    }
-  }
-
-  const source = new DataTexture(data, width, height, RGBAFormat, UnsignedByteType);
-  source.mapping = EquirectangularReflectionMapping;
-  source.needsUpdate = true;
-
-  const pmrem = new PMREMGenerator(gl);
-  const target = pmrem.fromEquirectangular(source);
-  pmrem.dispose();
-
-  return { envMap: target.texture, target, source };
-}
 
 /**
  * 构建用于穹顶边界和中心核球的菲涅尔边缘光球着色器材质。
@@ -175,7 +107,7 @@ function createFresnelAuraMaterial(colorHex: string, power: number, opacity: num
  * 03 物理游乐场主场景：实时三维刚体碰撞沙盒、三种物理力场、动态碰撞激光连线、斥力干扰球与动能冲击波。
  */
 export default function PhysicsScene() {
-  const { gl, camera, invalidate } = useThree();
+  const { camera, invalidate } = useThree();
   const tier = useNexusStore((state) => state.resolvedTier);
   const paused = useNexusStore((state) => state.paused);
   const labModeRaw = useNexusStore((state) => state.labModes.physics);
@@ -236,77 +168,78 @@ export default function PhysicsScene() {
     [],
   );
 
-  // 合成离线棚拍反射环境贴图
-  const envBundle = useMemo(() => createCyberEnvMap(gl), [gl]);
-
-  // 预创建几何体与材质并在卸载时统一销毁
+  // 预创建精细珠宝切面几何体与奢华材质，并在卸载时统一销毁
   const resources = useMemo(() => {
     const shellGeo = new IcosahedronGeometry(0.96, 0);
-    const coreGeo = new IcosahedronGeometry(1.025, 0);
+    const coreGeo = new IcosahedronGeometry(1.012, 0);
     const domeBaseGeo = new IcosahedronGeometry(DOME_RADIUS, 2);
     const domeEdgesGeo = new EdgesGeometry(domeBaseGeo);
     domeBaseGeo.dispose();
-    const domeShellGeo = new SphereGeometry(DOME_RADIUS + 0.01, 40, 28);
+    const domeShellGeo = new SphereGeometry(DOME_RADIUS + 0.01, 44, 32);
     const hitSphereGeo = new SphereGeometry(DOME_RADIUS * 1.12, 24, 18);
-    const latRingGeo = new TorusGeometry(DOME_RADIUS + 0.05, 0.013, 12, 128);
-    const coreSphereGeo = new SphereGeometry(CORE_RADIUS * 0.72, 28, 20);
-    const coreAuraGeo = new SphereGeometry(CORE_RADIUS * 1.08, 28, 20);
-    const coreOrbitGeo = new TorusGeometry(CORE_RADIUS * 1.38, 0.014, 10, 72);
-    const repulsorOrbGeo = new OctahedronGeometry(0.24, 1);
-    const repulsorHaloGeo = new TorusGeometry(0.46, 0.014, 10, 64);
-    const shockRingGeo = new TorusGeometry(1, 0.022, 12, 96);
+    const latRingGeo = new TorusGeometry(DOME_RADIUS + 0.05, 0.0085, 12, 144);
+    const coreSphereGeo = new SphereGeometry(CORE_RADIUS * 0.76, 40, 32);
+    const coreAuraGeo = new SphereGeometry(CORE_RADIUS * 1.12, 36, 28);
+    const coreOrbitGeo = new TorusGeometry(CORE_RADIUS * 1.38, 0.011, 12, 96);
+    const repulsorOrbGeo = new OctahedronGeometry(0.22, 1);
+    const repulsorHaloGeo = new TorusGeometry(0.44, 0.01, 10, 64);
+    const shockRingGeo = new TorusGeometry(1, 0.018, 12, 112);
 
-    const shellMat = new MeshStandardMaterial({
+    const shellMat = new MeshPhysicalMaterial({
       color: "#ffffff",
-      metalness: 0.9,
-      roughness: 0.16,
+      metalness: 0.94,
+      roughness: 0.13,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.12,
       flatShading: true,
-      envMap: envBundle.envMap,
-      envMapIntensity: 1.65,
+      envMapIntensity: 1.55,
     });
 
     const coreMat = new MeshBasicMaterial({
       color: "#ffffff",
       wireframe: true,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.22,
       blending: AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     });
 
     const domeWireMat = new LineBasicMaterial({
-      color: "#4ef2d4",
+      color: "#b4c8e2",
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.085,
       blending: AdditiveBlending,
       depthWrite: false,
     });
 
-    const domeAuraMat = createFresnelAuraMaterial("#38f8d4", 3.4, 0.28, 1.15);
-    const coreAuraMat = createFresnelAuraMaterial("#7c8cff", 2.1, 0.75, 1.75);
+    const domeAuraMat = createFresnelAuraMaterial("#7fb8ff", 4.2, 0.18, 0.9);
+    const coreAuraMat = createFresnelAuraMaterial("#e8c48e", 2.5, 0.65, 1.35);
 
     const ringCyanMat = new MeshBasicMaterial({
-      color: new Color(0.32, 1.35, 1.18),
+      color: new Color(0.92, 0.77, 0.56),
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.42,
       blending: AdditiveBlending,
       depthWrite: false,
-      toneMapped: false,
     });
 
     const ringVioletMat = new MeshBasicMaterial({
-      color: new Color(0.95, 0.56, 1.55),
+      color: new Color(0.68, 0.78, 0.96),
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.34,
       blending: AdditiveBlending,
       depthWrite: false,
-      toneMapped: false,
     });
 
-    const coreInnerMat = new MeshBasicMaterial({
-      color: new Color(0.65, 1.55, 1.75),
-      toneMapped: false,
+    const coreInnerMat = new MeshPhysicalMaterial({
+      color: "#090c14",
+      emissive: new Color("#3c2f1c"),
+      emissiveIntensity: 0.65,
+      metalness: 0.96,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
     });
 
     const repulsorOrbMat = new MeshBasicMaterial({
@@ -396,9 +329,9 @@ export default function PhysicsScene() {
       linkPositions,
       linkColors,
     };
-  }, [envBundle]);
+  }, []);
 
-  // 清理所有手动创建的几何、材质与环境贴图资源
+  // 清理所有手动创建的几何与材质资源
   useEffect(() => {
     return () => {
       resources.shellGeo.dispose();
@@ -427,10 +360,8 @@ export default function PhysicsScene() {
       resources.shockMatB.dispose();
       resources.linksGeo.dispose();
       resources.linksMat.dispose();
-      envBundle.target.dispose();
-      envBundle.source.dispose();
     };
-  }, [resources, envBundle]);
+  }, [resources]);
 
   // 按画质档位初始化或重建刚体世界，并同步初始实例颜色
   useEffect(() => {
@@ -658,17 +589,20 @@ export default function PhysicsScene() {
       coreRingRef.current.rotation.set(Math.PI * 0.5 + Math.sin(t * 0.8) * 0.25, t * (1.2 + intensity * 2.4), 0);
 
       if (currentMode === 0) {
-        resources.coreInnerMat.color.setRGB(0.88 + intensity * 0.5, 0.72 + intensity * 0.45, 1.85 + intensity * 0.65);
-        resources.coreAuraMat.uniforms.uColor.value.set("#a27cff");
-        resources.coreAuraMat.uniforms.uBoost.value = 1.65 + intensity * 0.85;
+        resources.coreInnerMat.emissive.set("#9b7440");
+        resources.coreInnerMat.emissiveIntensity = 0.48 + intensity * 0.45;
+        resources.coreAuraMat.uniforms.uColor.value.set("#e8c48e");
+        resources.coreAuraMat.uniforms.uBoost.value = 1.25 + intensity * 0.55;
       } else if (currentMode === 1) {
-        resources.coreInnerMat.color.setRGB(0.32, 0.76, 0.78);
-        resources.coreAuraMat.uniforms.uColor.value.set("#38f8d4");
-        resources.coreAuraMat.uniforms.uBoost.value = 0.72;
+        resources.coreInnerMat.emissive.set("#224468");
+        resources.coreInnerMat.emissiveIntensity = 0.32;
+        resources.coreAuraMat.uniforms.uColor.value.set("#7daeff");
+        resources.coreAuraMat.uniforms.uBoost.value = 0.68;
       } else {
-        resources.coreInnerMat.color.setRGB(0.45, 1.75 + intensity * 0.6, 1.55 + intensity * 0.5);
-        resources.coreAuraMat.uniforms.uColor.value.set("#38f8d4");
-        resources.coreAuraMat.uniforms.uBoost.value = 1.85 + intensity * 0.9;
+        resources.coreInnerMat.emissive.set("#1f806d");
+        resources.coreInnerMat.emissiveIntensity = 0.55 + intensity * 0.5;
+        resources.coreAuraMat.uniforms.uColor.value.set("#4ef2c8");
+        resources.coreAuraMat.uniforms.uBoost.value = 1.35 + intensity * 0.65;
       }
     }
 
@@ -726,16 +660,24 @@ export default function PhysicsScene() {
         autoRotateSpeed={0.28}
       />
 
+      {/* 高对比奢华棚拍反射，赋予每枚切面多面体珠宝级金属高光 */}
+      <Environment resolution={tier === "low" ? 128 : 256} frames={1} environmentIntensity={1.35}>
+        <Lightformer form="rect" intensity={3.4} color="#F2F7FF" position={[0, 7.2, 2.5]} rotation={[Math.PI / 2.2, 0, 0]} scale={[14, 2.4, 1]} />
+        <Lightformer form="rect" intensity={4.2} color="#F2C888" position={[7.4, 2.0, 4.2]} rotation={[0, -Math.PI / 2.6, 0.16]} scale={[10, 1.8, 1]} />
+        <Lightformer form="rect" intensity={2.6} color="#4EF2C8" position={[-6.8, -1.8, 3.6]} rotation={[0, Math.PI / 2.5, -0.2]} scale={[8.5, 1.4, 1]} />
+        <Lightformer form="ring" intensity={2.0} color="#7672FF" position={[-3.2, 3.4, -7.5]} rotation={[0, 0.4, 0]} scale={6.4} />
+      </Environment>
+
       {/* 多角度金属高光与冷暖氛围光场 */}
-      <ambientLight intensity={0.24} />
-      <hemisphereLight args={["#b4d4ff", "#1a1033", 0.55]} />
-      <directionalLight color="#f0f7ff" intensity={2.1} position={[6, 7.5, 5.5]} />
-      <directionalLight color="#38f8d4" intensity={1.25} position={[-6, -3.5, 4.5]} />
-      <directionalLight color="#a27cff" intensity={1.1} position={[1.5, -5.5, -6]} />
+      <ambientLight intensity={0.18} />
+      <hemisphereLight args={["#dce8ff", "#120f24", 0.42]} />
+      <directionalLight color="#f4f8ff" intensity={2.1} position={[6, 7.5, 5.5]} />
+      <directionalLight color="#f0c888" intensity={1.35} position={[-6, -3.5, 4.5]} />
+      <directionalLight color="#7b78ff" intensity={0.95} position={[1.5, -5.5, -6]} />
       <pointLight
-        color={mode === 0 ? "#a27cff" : "#4ef2d4"}
-        intensity={mode === 1 ? 1.8 : 4.2}
-        distance={11}
+        color={mode === 0 ? "#f0c888" : mode === 1 ? "#8ab4ff" : "#4ef2c8"}
+        intensity={mode === 1 ? 2.2 : 4.4}
+        distance={12}
         position={[0, 0, 0]}
       />
 

@@ -8,12 +8,12 @@ import {
   Color,
   DoubleSide,
   Group,
-  IcosahedronGeometry,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   Object3D,
   PointLight,
+  SphereGeometry,
   TorusGeometry,
 } from "three";
 import { useReducedMotion } from "../../core/performance/PerformanceManager";
@@ -49,39 +49,39 @@ function seededRandom(seed: number): number {
 }
 
 /**
- * 将 0~1 的频段位置与实时能量映射为电蓝 -> 青绿 -> 霓虹粉紫的 HDR 发光色温。
+ * 将 0~1 的频段位置与实时能量映射为深海蓝宝石 → 香槟暖金 → 紫罗兰玫红的高级交响声光色温。
  */
 function writeSpectrumColor(target: Color, bandNorm: number, energy: number, mode: number, shock: number): void {
-  const cBlueR = 0.28;
-  const cBlueG = 0.56;
-  const cBlueB = 1.48;
+  const cSapphireR = 0.34;
+  const cSapphireG = 0.56;
+  const cSapphireB = 1.44;
 
-  const cCyanR = 0.18;
-  const cCyanG = 1.42;
-  const cCyanB = 1.18;
+  const cGoldR = 1.38;
+  const cGoldG = 1.08;
+  const cGoldB = 0.68;
 
-  const cPinkR = 1.56;
-  const cPinkG = 0.44;
-  const cPinkB = 1.32;
+  const cRoseR = 1.36;
+  const cRoseG = 0.52;
+  const cRoseB = 1.28;
 
-  const shifted = (bandNorm + (mode === 1 ? 0.12 : mode === 2 ? 0.24 : 0) + energy * 0.28) % 1;
+  const shifted = (bandNorm + (mode === 1 ? 0.15 : mode === 2 ? 0.3 : 0) + energy * 0.24) % 1;
   let r: number;
   let g: number;
   let b: number;
 
   if (shifted < 0.5) {
     const t = shifted * 2;
-    r = cBlueR + (cCyanR - cBlueR) * t;
-    g = cBlueG + (cCyanG - cBlueG) * t;
-    b = cBlueB + (cCyanB - cBlueB) * t;
+    r = cSapphireR + (cGoldR - cSapphireR) * t;
+    g = cSapphireG + (cGoldG - cSapphireG) * t;
+    b = cSapphireB + (cGoldB - cSapphireB) * t;
   } else {
     const t = (shifted - 0.5) * 2;
-    r = cCyanR + (cPinkR - cCyanR) * t;
-    g = cCyanG + (cPinkG - cCyanG) * t;
-    b = cCyanB + (cPinkB - cCyanB) * t;
+    r = cGoldR + (cRoseR - cGoldR) * t;
+    g = cGoldG + (cRoseG - cGoldG) * t;
+    b = cGoldB + (cRoseB - cGoldB) * t;
   }
 
-  const boost = 0.46 + energy * 0.92 + shock * 0.58;
+  const boost = 0.44 + energy * 0.88 + shock * 0.52;
   target.setRGB(r * boost, g * boost, b * boost);
 }
 
@@ -217,8 +217,8 @@ export default function AudioScene() {
     const pillar = new BoxGeometry(1, 1, 1);
     pillar.translate(0, 0.5, 0);
 
-    const orbDetail = tier === "low" ? 5 : 6;
-    const orb = new IcosahedronGeometry(1.04, orbDetail);
+    const orbSegs = tier === "low" ? 64 : 96;
+    const orb = new SphereGeometry(1.02, orbSegs, orbSegs);
     const waveRing = new TorusGeometry(1.0, 0.024, 12, 96);
 
     const starCount = tier === "low" ? 640 : tier === "medium" ? 780 : 960;
@@ -323,7 +323,7 @@ export default function AudioScene() {
 
       dummyObj.position.set(Math.cos(angle) * OUTER_RADIUS, FLOOR_Y, Math.sin(angle) * OUTER_RADIUS);
       dummyObj.rotation.set(0, -angle + Math.PI * 0.5, 0);
-      dummyObj.scale.set(0.145, 0.35 + baseEnergy * 1.4, 0.22);
+      dummyObj.scale.set(0.088, 0.35 + baseEnergy * 1.4, 0.145);
       dummyObj.updateMatrix();
       outerMesh.setMatrixAt(i, dummyObj.matrix);
       writeSpectrumColor(tmpColor, bandNorm, baseEnergy, initialMode, 0);
@@ -332,7 +332,7 @@ export default function AudioScene() {
       const innerAngle = angle + Math.PI / SPECTRUM_BANDS;
       dummyObj.position.set(Math.cos(innerAngle) * INNER_RADIUS, FLOOR_Y, Math.sin(innerAngle) * INNER_RADIUS);
       dummyObj.rotation.set(0, -innerAngle + Math.PI * 0.5, 0);
-      dummyObj.scale.set(0.095, 0.22 + baseEnergy * 0.85, 0.14);
+      dummyObj.scale.set(0.058, 0.22 + baseEnergy * 0.85, 0.095);
       dummyObj.updateMatrix();
       innerMesh.setMatrixAt(i, dummyObj.matrix);
       writeSpectrumColor(tmpColor, 1 - bandNorm, baseEnergy, initialMode, 0);
@@ -448,18 +448,18 @@ export default function AudioScene() {
         const angle = (i / SPECTRUM_BANDS) * Math.PI * 2 + ringSpin;
         const energy = bands[i];
 
-        // 外环主柱
+        // 外环纤细声学晶刃
         const outerH = 0.26 + energy * (2.35 + intensityNorm * 1.15);
         dummyObj.position.set(Math.cos(angle) * OUTER_RADIUS, FLOOR_Y, Math.sin(angle) * OUTER_RADIUS);
         dummyObj.rotation.set(0, -angle + Math.PI * 0.5, 0);
-        dummyObj.scale.set(0.145, outerH, 0.22);
+        dummyObj.scale.set(0.088, outerH, 0.145);
         dummyObj.updateMatrix();
         outerMesh.setMatrixAt(i, dummyObj.matrix);
 
         writeSpectrumColor(tmpColor, bandNorm, energy, mode, shock);
         outerMesh.setColorAt(i, tmpColor);
 
-        // 内环谐波伴柱（交错半步角度并镜像读取对称频段，构成双层共振剧场）
+        // 内环谐波伴刃（交错半步角度并镜像读取对称频段，构成精致双层音乐厅阵列）
         const innerAngle = angle + Math.PI / SPECTRUM_BANDS - ringSpin * 1.5;
         const mirrorIdx = (SPECTRUM_BANDS - 1 - i + 12) % SPECTRUM_BANDS;
         const innerEnergy = bands[mirrorIdx] * 0.85 + energy * 0.22;
@@ -467,7 +467,7 @@ export default function AudioScene() {
 
         dummyObj.position.set(Math.cos(innerAngle) * INNER_RADIUS, FLOOR_Y, Math.sin(innerAngle) * INNER_RADIUS);
         dummyObj.rotation.set(0, -innerAngle + Math.PI * 0.5, 0);
-        dummyObj.scale.set(0.095, innerH, 0.14);
+        dummyObj.scale.set(0.058, innerH, 0.095);
         dummyObj.updateMatrix();
         innerMesh.setMatrixAt(i, dummyObj.matrix);
 
@@ -622,15 +622,19 @@ export default function AudioScene() {
         onClick={handleArenaClick}
       />
 
-      {/* 中央谐振双轨道细光环 */}
+      {/* 中央精密三轨谐振细光环（香槟金 + 铂白 + 紫罗兰） */}
       <group ref={haloGroupRef} position={[0, 0.28, 0]}>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[1.56, 0.014, 12, 96]} />
-          <meshBasicMaterial color={[0.6, 1.8, 2.1]} toneMapped={false} transparent opacity={0.78} />
+          <torusGeometry args={[1.54, 0.01, 12, 128]} />
+          <meshBasicMaterial color={[1.65, 1.38, 0.96]} toneMapped={false} transparent opacity={0.76} />
         </mesh>
         <mesh rotation={[0.45, Math.PI / 3, 0]}>
-          <torusGeometry args={[1.76, 0.01, 12, 96]} />
-          <meshBasicMaterial color={[1.8, 0.65, 1.9]} toneMapped={false} transparent opacity={0.62} />
+          <torusGeometry args={[1.72, 0.008, 12, 128]} />
+          <meshBasicMaterial color={[1.25, 1.38, 1.78]} toneMapped={false} transparent opacity={0.56} />
+        </mesh>
+        <mesh rotation={[-0.62, -Math.PI / 4, 0.2]}>
+          <torusGeometry args={[1.92, 0.006, 12, 128]} />
+          <meshBasicMaterial color={[1.62, 0.86, 1.56]} toneMapped={false} transparent opacity={0.42} />
         </mesh>
       </group>
 
@@ -669,36 +673,36 @@ export default function AudioScene() {
       {/* 600+ 悬浮谐波星尘粒子场 */}
       <points geometry={geometries.stardust} material={shaders.stardustMaterial} frustumCulled={false} />
 
-      {/* 声场底座同心声学参考环 */}
+      {/* 声场底座同心声学参考环（香槟金 + 深靛蓝精密细线） */}
       <group position={[0, FLOOR_Y - 0.01, 0]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[INNER_RADIUS - 0.14, INNER_RADIUS - 0.11, 96]} />
+          <ringGeometry args={[INNER_RADIUS - 0.14, INNER_RADIUS - 0.125, 128]} />
           <meshBasicMaterial
-            color="#5c8bff"
+            color="#e8c48e"
             transparent
-            opacity={0.34}
+            opacity={0.32}
             side={DoubleSide}
             blending={AdditiveBlending}
             depthWrite={false}
           />
         </mesh>
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[OUTER_RADIUS + 0.18, OUTER_RADIUS + 0.22, 128]} />
+          <ringGeometry args={[OUTER_RADIUS + 0.18, OUTER_RADIUS + 0.2, 128]} />
           <meshBasicMaterial
-            color="#38f8d4"
+            color="#8aa8ff"
             transparent
-            opacity={0.3}
+            opacity={0.28}
             side={DoubleSide}
             blending={AdditiveBlending}
             depthWrite={false}
           />
         </mesh>
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[OUTER_RADIUS + 1.25, OUTER_RADIUS + 1.28, 128]} />
+          <ringGeometry args={[OUTER_RADIUS + 1.25, OUTER_RADIUS + 1.265, 128]} />
           <meshBasicMaterial
-            color="#d86aff"
+            color="#e8c48e"
             transparent
-            opacity={0.16}
+            opacity={0.18}
             side={DoubleSide}
             blending={AdditiveBlending}
             depthWrite={false}

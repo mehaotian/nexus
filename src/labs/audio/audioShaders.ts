@@ -119,7 +119,7 @@ void main() {
   vec3 emissive =
     rimColor * fresnel * (1.05 + uIntensity * 0.95 + uBass * 0.65 + uShock * 1.4)
     + bandColor * crestLine * (0.55 + uHigh * 0.75)
-    + vec3(1.4, 1.85, 2.25) * (spec * 0.65 + uShock * fresnel * 0.95);
+    + vec3(1.65, 1.54, 1.42) * (spec * 0.72 + uShock * fresnel * 0.95);
 
   vec3 finalColor = core + emissive;
   gl_FragColor = vec4(finalColor, 1.0);
@@ -171,14 +171,16 @@ void main() {
   float topFace = smoothstep(0.6, 0.95, N.y);
   float sideShade = 0.62 + 0.38 * max(dot(N, normalize(vec3(0.35, 0.78, 0.55))), 0.0);
 
-  // 建筑级频谱柱竖向能量梯度：底座沉稳深邃、中上段通透充能、顶端强光封帽
-  float energyGrad = pow(vHeightFrac, 1.15);
-  float scanLines = 0.88 + 0.12 * sin(vHeightFrac * (22.0 + uDetail * 36.0) - uTime * 4.5);
-  float topCap = smoothstep(0.86, 1.0, vHeightFrac) + topFace * 0.65;
+  // 建筑级声学晶刃竖向梯度：深邃黑曜金属底座 → 柔和充能体 → 精致棱边反光与锐利顶端金冠
+  float energyGrad = pow(vHeightFrac, 1.25);
+  float edgeHighlight = smoothstep(0.42, 0.5, abs(vLocalPos.x)) + smoothstep(0.42, 0.5, abs(vLocalPos.z));
+  float microGroove = 0.92 + 0.08 * sin(vHeightFrac * (28.0 + uDetail * 42.0) - uTime * 3.8);
+  float topCap = smoothstep(0.88, 1.0, vHeightFrac) + topFace * 0.72;
 
-  vec3 baseDark = vec3(0.03, 0.055, 0.12);
-  vec3 body = mix(baseDark, vInstColor * sideShade, 0.24 + energyGrad * 0.76) * scanLines;
-  vec3 crown = vInstColor * topCap * (0.65 + uIntensity * 0.55 + uShock * 0.85);
+  vec3 baseDark = vec3(0.025, 0.032, 0.062);
+  vec3 body = mix(baseDark, vInstColor * sideShade, 0.16 + energyGrad * 0.84) * microGroove;
+  body += vInstColor * edgeHighlight * (0.14 + energyGrad * 0.24);
+  vec3 crown = mix(vInstColor, vec3(1.15, 1.04, 0.86), 0.35) * topCap * (0.58 + uIntensity * 0.48 + uShock * 0.78);
 
   gl_FragColor = vec4(body + crown, 1.0);
 }
@@ -219,15 +221,15 @@ void main() {
 
   vec3 pos = vec3(cos(theta) * radius, y, sin(theta) * radius);
 
-  // 随所属频段与实时能量在电蓝 -> 青绿 -> 霓虹粉紫间连续着色
+  // 随所属频段与实时能量在深海蓝宝石 -> 香槟暖金 -> 紫罗兰玫红间连续着色
   float bandNorm = aBandIndex / float(${SPECTRUM_BANDS - 1});
-  vec3 cBlue = vec3(0.32, 0.58, 1.45);
-  vec3 cCyan = vec3(0.22, 1.38, 1.18);
-  vec3 cPink = vec3(1.48, 0.46, 1.24);
+  vec3 cSapphire = vec3(0.36, 0.56, 1.42);
+  vec3 cGold = vec3(1.38, 1.08, 0.68);
+  vec3 cRose = vec3(1.36, 0.52, 1.28);
 
   vec3 baseCol = bandNorm < 0.5
-    ? mix(cBlue, cCyan, bandNorm * 2.0)
-    : mix(cCyan, cPink, (bandNorm - 0.5) * 2.0);
+    ? mix(cSapphire, cGold, bandNorm * 2.0)
+    : mix(cGold, cRose, (bandNorm - 0.5) * 2.0);
   vColor = baseCol * (0.68 + energy * 0.95 + uShock * 0.65);
   vAlpha = clamp(0.35 + energy * 0.62, 0.25, 1.0);
 
@@ -272,9 +274,9 @@ export function createResonanceOrbMaterial(): {
     uShock: { value: 0 },
     uMode: { value: 0 },
     uReduced: { value: 0 },
-    uColorLow: { value: new Color("#4c7eff") },
-    uColorMid: { value: new Color("#34f8d2") },
-    uColorHigh: { value: new Color("#f272d4") },
+    uColorLow: { value: new Color("#5a82ff") },
+    uColorMid: { value: new Color("#e8c48e") },
+    uColorHigh: { value: new Color("#d878e2") },
   };
 
   const material = new ShaderMaterial({

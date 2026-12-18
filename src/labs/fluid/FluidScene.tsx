@@ -1,401 +1,444 @@
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, PlaneGeometry, ShaderMaterial, Vector4 } from "three";
+import {
+  ClampToEdgeWrapping,
+  HalfFloatType,
+  LinearFilter,
+  Mesh,
+  OrthographicCamera,
+  PerspectiveCamera,
+  PlaneGeometry,
+  RGBAFormat,
+  Scene,
+  ShaderMaterial,
+  UnsignedByteType,
+  Vector2,
+  WebGLRenderTarget,
+} from "three";
 import { playTick } from "../../core/audio/sound";
 import { useReducedMotion } from "../../core/performance/PerformanceManager";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import type { QualityTier } from "../../types/nexus";
-import { LabCameraRig } from "../shared/LabCameraRig";
 import {
-  FLUID_DROPLET_FRAGMENT,
-  FLUID_DROPLET_VERTEX,
-  FLUID_FRAME_FRAGMENT,
-  FLUID_FRAME_VERTEX,
-  FLUID_MEMBRANE_FRAGMENT,
-  FLUID_MEMBRANE_VERTEX,
+  FLUID_DISPLAY_FRAGMENT,
+  FLUID_DISPLAY_VERTEX,
+  FLUID_DYE_FRAGMENT,
+  FLUID_QUAD_VERTEX,
+  FLUID_VEL_FRAGMENT,
 } from "./fluidShaders";
 
-const TRAIL_COUNT = 28;
-const TRAIL_LIFETIME_SEC = 3.2;
-
 /**
- * 按画质档位返回流体曲面的网格细分数，保证三维波浪与性能平衡。
+ * 按画质档位返回 GPU 流体双缓冲帧缓冲分辨率。
  */
-function membraneSegmentsForTier(tier: QualityTier): [number, number] {
-  if (tier === "high") return [128, 80];
-  if (tier === "medium") return [96, 60];
-  return [64, 40];
+function simResolutionForTier(tier: QualityTier): number {
+  if (tier === "high") return 512;
+  if (tier === "medium") return 384;
+  return 256;
 }
 
 /**
- * 按画质档位返回漂浮微光液滴粒子的数量。
- */
-function dropletCountForTier(tier: QualityTier): number {
-  if (tier === "high") return 260;
-  if (tier === "medium") return 160;
-  return 80;
-}
-
-/**
- * 生成环绕流体膜面三维空间的微光漂浮液滴几何体，增强空间纵深感。
- */
-function buildFluidDropletsGeometry(count: number): BufferGeometry {
-  const positions = new Float32Array(count * 3);
-  const meta = new Float32Array(count * 4);
-
-  let state = (20260202 + count) >>> 0;
-  const rand = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-
-  for (let i = 0; i < count; i += 1) {
-    const i3 = i * 3;
-    const i4 = i * 4;
-    positions[i3] = (rand() - 0.5) * 12.2;
-    positions[i3 + 1] = (rand() - 0.5) * 7.2;
-    // 分布在流体幕布前后两层空间以形成丰富视差
-    positions[i3 + 2] = (rand() > 0.35 ? 1 : -1) * (0.35 + rand() * 1.9);
-
-    meta[i4] = rand();
-    meta[i4 + 1] = 0.5 + rand() * 1.0;
-    meta[i4 + 2] = rand();
-    meta[i4 + 3] = 0.65 + rand() * 1.15;
-  }
-
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  geometry.setAttribute("aDropMeta", new BufferAttribute(meta, 4));
-  return geometry;
-}
-
-/**
- * 02 流体实验室：实时 28 节点涡旋交互平流与 4 层域扭曲流体幕布，支持极光等离子、液态铬金与深海生物涡。
+ * 02 流体实验室：全视口 GPU 双缓冲 Ping-Pong 真实流体平流与法线高光仿真。
+ * 鼠标划过直接沿光标运动矢量推动粘性流体拖尾与丝绸卷曲，彻底告别矩形边框与固定漩涡贴图。
  */
 export default function FluidScene() {
+  const { gl, camera, size } = useThree();
   const tier = useNexusStore((state) => state.resolvedTier);
   const paused = useNexusStore((state) => state.paused);
   const labPulse = useNexusStore((state) => state.labPulse);
   const reduced = useReducedMotion();
-  const { gl } = useThree();
 
-  const [segX, segY] = membraneSegmentsForTier(tier);
-  const dropletCount = dropletCountForTier(tier);
-
+  const simRes = simResolutionForTier(tier);
   const timeRef = useRef(0);
+  const lastPulseRef = useRef(labPulse);
   const initialMode = useNexusStore.getState().labModes.fluid;
   const modeWeightsRef = useRef<[number, number, number]>([
     initialMode === 0 ? 1 : 0,
     initialMode === 1 ? 1 : 0,
     initialMode === 2 ? 1 : 0,
   ]);
-  const pulseGlowRef = useRef(0);
-  const lastPulseRef = useRef(labPulse);
 
-  // 28 个交互涡旋节点的环形缓冲，原位更新避免逐帧分配对象
-  const trailsRef = useRef<Vector4[]>(Array.from({ length: TRAIL_COUNT }, () => new Vector4(0.5, 0.5, 0, 0)));
-  const trailAgesRef = useRef<Float32Array>(new Float32Array(TRAIL_COUNT).fill(1.0));
-  const trailCursorRef = useRef(0);
+  const pointerUvRef = useRef(new Vector2(0.5, 0.5));
+  const prevPointerUvRef = useRef(new Vector2(0.5, 0.5));
+  const pointerVelRef = useRef(new Vector2(0, 0));
+  const pointerActiveRef = useRef(false);
+  const pointerMovedRef = useRef(false);
 
-  const lastPointerUvRef = useRef<{ u: number; v: number; time: number } | null>(null);
-  const pointerDownClientRef = useRef<{ x: number; y: number } | null>(null);
+  const pulsePosRef = useRef(new Vector2(0.5, 0.5));
+  const pulseStrengthRef = useRef(0);
 
-  const membraneGeometry = useMemo(() => new PlaneGeometry(11.5, 6.8, segX, segY), [segX, segY]);
-  const frameGeometry = useMemo(() => new PlaneGeometry(11.82, 7.12, 48, 28), []);
-  const dropletsGeometry = useMemo(() => buildFluidDropletsGeometry(dropletCount), [dropletCount]);
+  // 初始化固定正视相机位置，使全屏流体无缝铺满整个视口
+  useEffect(() => {
+    camera.position.set(0, 0, 5.0);
+    camera.lookAt(0, 0, 0);
+    return () => {
+      camera.position.set(0, 0, 7.6);
+      camera.lookAt(0, 0, 0);
+    };
+  }, [camera]);
 
-  const membraneMaterial = useMemo(
-    () =>
-      new ShaderMaterial({
-        vertexShader: FLUID_MEMBRANE_VERTEX,
-        fragmentShader: FLUID_MEMBRANE_FRAGMENT,
-        transparent: true,
-        side: DoubleSide,
-        uniforms: {
-          uTime: { value: 0 },
-          uIntensity: { value: 0.6 },
-          uSpeed: { value: 0.52 },
-          uDetail: { value: 0.65 },
-          uReduced: { value: 0 },
-          uMode0: { value: 1 },
-          uMode1: { value: 0 },
-          uMode2: { value: 0 },
-          uPulseGlow: { value: 0 },
-          uTrails: { value: trailsRef.current },
-          uTrailAge: { value: trailAgesRef.current },
-        },
-      }),
-    [],
-  );
+  // 检测浮点渲染缓冲支持情况，安全兼容 Apple Silicon 与软件渲染环境
+  const fboType = useMemo(() => {
+    const ext = gl.extensions.get("EXT_color_buffer_float") || gl.extensions.get("EXT_color_buffer_half_float");
+    return ext ? HalfFloatType : UnsignedByteType;
+  }, [gl]);
 
-  const frameMaterial = useMemo(
-    () =>
-      new ShaderMaterial({
-        vertexShader: FLUID_FRAME_VERTEX,
-        fragmentShader: FLUID_FRAME_FRAGMENT,
-        transparent: true,
-        depthWrite: false,
-        blending: AdditiveBlending,
-        side: DoubleSide,
-        uniforms: {
-          uTime: { value: 0 },
-          uPulseGlow: { value: 0 },
-          uAccent: { value: new Color("#38F8D4") },
-        },
-      }),
-    [],
-  );
+  // 离屏 Ping-Pong 速度场与颜料场双缓冲（各两份交替读写）
+  const sim = useMemo(() => {
+    const opts = {
+      type: fboType,
+      format: RGBAFormat,
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      wrapS: ClampToEdgeWrapping,
+      wrapT: ClampToEdgeWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+    };
 
-  const dropletsMaterial = useMemo(
-    () =>
-      new ShaderMaterial({
-        vertexShader: FLUID_DROPLET_VERTEX,
-        fragmentShader: FLUID_DROPLET_FRAGMENT,
-        transparent: true,
-        depthWrite: false,
-        blending: AdditiveBlending,
-        uniforms: {
-          uTime: { value: 0 },
-          uSpeed: { value: 0.52 },
-          uIntensity: { value: 0.6 },
-          uPixelRatio: { value: Math.min(gl.getPixelRatio(), 2) },
-          uReduced: { value: 0 },
-          uPulseGlow: { value: 0 },
-          uColorA: { value: new Color("#38F8D4") },
-          uColorB: { value: new Color("#5D8BFF") },
-        },
-      }),
-    [gl],
-  );
+    const velA = new WebGLRenderTarget(simRes, simRes, opts);
+    const velB = new WebGLRenderTarget(simRes, simRes, opts);
+    const dyeA = new WebGLRenderTarget(simRes, simRes, opts);
+    const dyeB = new WebGLRenderTarget(simRes, simRes, opts);
 
-  const paletteCache = useMemo(
-    () => ({
-      m0A: new Color("#38F8D4"),
-      m0B: new Color("#E056FD"),
-      m1A: new Color("#BCE4FF"),
-      m1B: new Color("#D4A6FF"),
-      m2A: new Color("#1FFFD5"),
-      m2B: new Color("#3D5BFF"),
-      outA: new Color(),
-      outB: new Color(),
-    }),
-    [],
-  );
+    const quadGeo = new PlaneGeometry(2, 2);
+    const orthoCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const velScene = new Scene();
+    const dyeScene = new Scene();
+
+    const velMat = new ShaderMaterial({
+      vertexShader: FLUID_QUAD_VERTEX,
+      fragmentShader: FLUID_VEL_FRAGMENT,
+      depthWrite: false,
+      depthTest: false,
+      uniforms: {
+        uVel: { value: velA.texture },
+        uTexel: { value: new Vector2(1 / simRes, 1 / simRes) },
+        uDt: { value: 0.016 },
+        uTime: { value: 0 },
+        uIntensity: { value: 0.6 },
+        uSpeed: { value: 0.52 },
+        uDetail: { value: 0.65 },
+        uAspect: { value: 16 / 9 },
+        uPrevPointer: { value: new Vector2(0.5, 0.5) },
+        uPointer: { value: new Vector2(0.5, 0.5) },
+        uPointerVel: { value: new Vector2(0, 0) },
+        uPointerActive: { value: 0 },
+        uPulsePos: { value: new Vector2(0.5, 0.5) },
+        uPulseStrength: { value: 0 },
+      },
+    });
+
+    const dyeMat = new ShaderMaterial({
+      vertexShader: FLUID_QUAD_VERTEX,
+      fragmentShader: FLUID_DYE_FRAGMENT,
+      depthWrite: false,
+      depthTest: false,
+      uniforms: {
+        uVel: { value: velB.texture },
+        uDye: { value: dyeA.texture },
+        uTexel: { value: new Vector2(1 / simRes, 1 / simRes) },
+        uDt: { value: 0.016 },
+        uTime: { value: 0 },
+        uIntensity: { value: 0.6 },
+        uSpeed: { value: 0.52 },
+        uAspect: { value: 16 / 9 },
+        uPrevPointer: { value: new Vector2(0.5, 0.5) },
+        uPointer: { value: new Vector2(0.5, 0.5) },
+        uPointerVel: { value: new Vector2(0, 0) },
+        uPointerActive: { value: 0 },
+        uPulsePos: { value: new Vector2(0.5, 0.5) },
+        uPulseStrength: { value: 0 },
+      },
+    });
+
+    velScene.add(new Mesh(quadGeo, velMat));
+    dyeScene.add(new Mesh(quadGeo, dyeMat));
+
+    const displayGeo = new PlaneGeometry(1, 1);
+    const displayMat = new ShaderMaterial({
+      vertexShader: FLUID_DISPLAY_VERTEX,
+      fragmentShader: FLUID_DISPLAY_FRAGMENT,
+      depthWrite: false,
+      uniforms: {
+        uDye: { value: dyeA.texture },
+        uVel: { value: velA.texture },
+        uTexel: { value: new Vector2(1 / simRes, 1 / simRes) },
+        uTime: { value: 0 },
+        uIntensity: { value: 0.6 },
+        uDetail: { value: 0.65 },
+        uMode0: { value: 1 },
+        uMode1: { value: 0 },
+        uMode2: { value: 0 },
+      },
+    });
+
+    return {
+      velRead: velA,
+      velWrite: velB,
+      dyeRead: dyeA,
+      dyeWrite: dyeB,
+      quadGeo,
+      orthoCam,
+      velScene,
+      dyeScene,
+      velMat,
+      dyeMat,
+      displayGeo,
+      displayMat,
+      initialized: false,
+    };
+  }, [fboType, simRes]);
 
   useEffect(() => {
     return () => {
-      membraneGeometry.dispose();
+      sim.velRead.dispose();
+      sim.velWrite.dispose();
+      sim.dyeRead.dispose();
+      sim.dyeWrite.dispose();
+      sim.quadGeo.dispose();
+      sim.velMat.dispose();
+      sim.dyeMat.dispose();
+      sim.displayGeo.dispose();
+      sim.displayMat.dispose();
     };
-  }, [membraneGeometry]);
+  }, [sim]);
 
-  useEffect(() => {
-    return () => {
-      dropletsGeometry.dispose();
-    };
-  }, [dropletsGeometry]);
-
-  useEffect(() => {
-    return () => {
-      frameGeometry.dispose();
-      membraneMaterial.dispose();
-      frameMaterial.dispose();
-      dropletsMaterial.dispose();
-    };
-  }, [frameGeometry, membraneMaterial, frameMaterial, dropletsMaterial]);
-
-  /**
-   * 向 28 节点环形缓冲注入单个带速度方向的涡旋节点。
-   */
-  const injectTrailNode = (u: number, v: number, vx: number, vy: number) => {
-    const idx = trailCursorRef.current;
-    trailsRef.current[idx].set(u, v, vx, vy);
-    trailAgesRef.current[idx] = 0.0;
-    trailCursorRef.current = (idx + 1) % TRAIL_COUNT;
-  };
-
-  /**
-   * 在目标 UV 周围注入 6 个环状切向涡旋冲击波，并播放中频提示音。
-   */
-  const injectVortexRingImpulse = (centerU: number, centerV: number) => {
-    const ringCount = 6;
-    const radiusU = 0.048;
-    const radiusV = 0.072;
-    for (let i = 0; i < ringCount; i += 1) {
-      const angle = (i / ringCount) * Math.PI * 2.0;
-      const u = Math.min(0.96, Math.max(0.04, centerU + Math.cos(angle) * radiusU));
-      const v = Math.min(0.96, Math.max(0.04, centerV + Math.sin(angle) * radiusV));
-      // 切向为主、外扩为辅的旋转速度场，形成震撼环形涡流爆发
-      const tangentAngle = angle + 1.18;
-      const vx = Math.cos(tangentAngle) * 1.65;
-      const vy = Math.sin(tangentAngle) * 1.65;
-      injectTrailNode(u, v, vx, vy);
-    }
-    pulseGlowRef.current = 1.0;
-    playTick("mid");
-  };
-
+  // 响应右侧控制台「注入高能涡环」按钮，在画面中心激发径向液态涟漪与丝绸绽放
   useEffect(() => {
     if (labPulse === lastPulseRef.current) return;
     lastPulseRef.current = labPulse;
-    injectVortexRingImpulse(0.5, 0.5);
+    pulsePosRef.current.set(0.5, 0.5);
+    pulseStrengthRef.current = 1.0;
+    playTick("mid");
   }, [labPulse]);
 
+  // 根据当前透视相机精确计算满屏尺寸（包含跃迁 FOV 扩大时的安全余量）
+  const planeScale = useMemo<[number, number, number]>(() => {
+    const fov = camera instanceof PerspectiveCamera ? camera.fov : 38;
+    const dist = 5.0;
+    const h = 2 * Math.tan((fov * Math.PI) / 360) * dist * 1.12;
+    const aspect = Math.max(0.4, size.width / Math.max(1, size.height));
+    return [h * aspect, h, 1];
+  }, [camera, size.height, size.width]);
+
+  const meshRef = useRef<Mesh | null>(null);
+
   /**
-   * 鼠标滑过流体曲面时，按位移与速度持续注入旋转涡度尾迹节点。
+   * 指针滑过全屏流体：计算真实二维切向速度向量并沿线段连续注入流体动量。
    */
   const handlePointerMove = (event: ThreeEvent<PointerEvent>) => {
     if (!event.uv) return;
     const u = event.uv.x;
     const v = event.uv.y;
-    const now = performance.now();
-    const prev = lastPointerUvRef.current;
 
-    if (!prev) {
-      lastPointerUvRef.current = { u, v, time: now };
-      injectTrailNode(u, v, 0.4, 0.25);
+    if (!pointerActiveRef.current) {
+      prevPointerUvRef.current.set(u, v);
+      pointerUvRef.current.set(u, v);
+      pointerVelRef.current.set(0, 0);
+      pointerActiveRef.current = true;
+      pointerMovedRef.current = false;
       return;
     }
 
-    const du = u - prev.u;
-    const dv = v - prev.v;
-    const dist = Math.hypot(du, dv);
-    const dtMs = Math.max(now - prev.time, 8);
+    const du = u - pointerUvRef.current.x;
+    const dv = v - pointerUvRef.current.y;
+    if (Math.hypot(du, dv) < 0.0005) return;
 
-    if (dist > 0.0085 || dtMs > 42) {
-      const scale = Math.min(18.0 / dtMs, 2.6);
-      const vx = Math.max(-2.2, Math.min(2.2, du * 36.0 * scale));
-      const vy = Math.max(-2.2, Math.min(2.2, dv * 36.0 * scale));
-      injectTrailNode(u, v, vx, vy);
-      lastPointerUvRef.current = { u, v, time: now };
-    }
+    prevPointerUvRef.current.copy(pointerUvRef.current);
+    pointerUvRef.current.set(u, v);
+    const aspect = Math.max(0.5, size.width / Math.max(1, size.height));
+    pointerVelRef.current.set(
+      Math.max(-1.6, Math.min(1.6, du * 24.0 * aspect)),
+      Math.max(-1.6, Math.min(1.6, dv * 24.0)),
+    );
+    pointerMovedRef.current = true;
   };
 
   /**
-   * 记录按下坐标以便过滤相机拖拽，避免拖拽结束后误触发涡环冲击。
-   */
-  const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
-    pointerDownClientRef.current = { x: event.clientX, y: event.clientY };
-    if (event.uv) {
-      lastPointerUvRef.current = { u: event.uv.x, v: event.uv.y, time: performance.now() };
-    }
-  };
-
-  /**
-   * 指针离开流体幕布时重置前序采样点，防止重新进入时产生跳变速度向量。
+   * 离开画布时清除指针历史，避免再次进入产生跨屏跳变拖线。
    */
   const handlePointerOut = () => {
-    lastPointerUvRef.current = null;
+    pointerActiveRef.current = false;
+    pointerMovedRef.current = false;
+    pointerVelRef.current.set(0, 0);
   };
 
   /**
-   * 点击流体曲面时在点击 UV 处激发 6 节点环形涡旋冲击波。
+   * 点击液面激发柔和径向水波与丝绸光晕绽放。
    */
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
-    const down = pointerDownClientRef.current;
-    if (down) {
-      const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
-      if (moved > 7) return;
-    }
-    const u = event.uv ? event.uv.x : 0.5;
-    const v = event.uv ? event.uv.y : 0.5;
-    injectVortexRingImpulse(u, v);
+    if (!event.uv) return;
+    pulsePosRef.current.set(event.uv.x, event.uv.y);
+    pulseStrengthRef.current = 1.0;
+    playTick("mid");
   };
 
   useFrame((_, rawDelta) => {
-    const dt = Math.min(rawDelta, 0.05);
+    const dt = Math.min(rawDelta, 0.033);
     const store = useNexusStore.getState();
     const params = store.labParams.fluid;
     const intensity = params.intensity / 100;
     const speed = params.speed / 100;
     const detail = params.detail / 100;
     const activeMode = store.labModes.fluid;
+    const aspect = Math.max(0.5, size.width / Math.max(1, size.height));
 
-    if (!paused) {
-      timeRef.current += dt * (reduced ? 0.32 : 1.0);
+    // 动态适配跃迁 FOV 变化，保证流体画面永远铺满全屏零露边
+    if (meshRef.current && camera instanceof PerspectiveCamera) {
+      const h = 2 * Math.tan((camera.fov * Math.PI) / 360) * 5.0 * 1.14;
+      meshRef.current.scale.set(h * aspect, h, 1);
+    }
 
-      // 推进 28 个涡旋节点寿命衰减，使拖尾丝滑延续数秒后自然消融
-      const ageStep = (dt / TRAIL_LIFETIME_SEC) * (0.72 + speed * 0.58) * (reduced ? 0.65 : 1.0);
-      const ages = trailAgesRef.current;
-      for (let i = 0; i < TRAIL_COUNT; i += 1) {
-        if (ages[i] < 1.0) {
-          ages[i] = Math.min(1.0, ages[i] + ageStep);
-        }
+    // 首次渲染前初始化速度场为中性 0.5（零速度）并预热 22 步，让入场第一帧即满屏丝绸流光
+    if (!sim.initialized) {
+      const prevTarget = gl.getRenderTarget();
+      gl.setRenderTarget(sim.velRead);
+      gl.setClearColor(0x808080, 1);
+      gl.clear(true, false, false);
+      gl.setRenderTarget(sim.velWrite);
+      gl.clear(true, false, false);
+      gl.setRenderTarget(sim.dyeRead);
+      gl.setClearColor(0x000000, 1);
+      gl.clear(true, false, false);
+      gl.setRenderTarget(sim.dyeWrite);
+      gl.clear(true, false, false);
+
+      const vu = sim.velMat.uniforms;
+      const du = sim.dyeMat.uniforms;
+      vu.uIntensity.value = intensity;
+      vu.uSpeed.value = speed;
+      vu.uDetail.value = detail;
+      vu.uAspect.value = aspect;
+      vu.uPointerActive.value = 0;
+      vu.uPulseStrength.value = 0;
+      du.uIntensity.value = intensity;
+      du.uSpeed.value = speed;
+      du.uAspect.value = aspect;
+      du.uPointerActive.value = 0;
+      du.uPulseStrength.value = 0;
+
+      for (let w = 0; w < 22; w += 1) {
+        timeRef.current += 0.055;
+        vu.uVel.value = sim.velRead.texture;
+        vu.uDt.value = 0.055;
+        vu.uTime.value = timeRef.current;
+        gl.setRenderTarget(sim.velWrite);
+        gl.render(sim.velScene, sim.orthoCam);
+        const tv = sim.velRead;
+        sim.velRead = sim.velWrite;
+        sim.velWrite = tv;
+
+        du.uVel.value = sim.velRead.texture;
+        du.uDye.value = sim.dyeRead.texture;
+        du.uDt.value = 0.055;
+        du.uTime.value = timeRef.current;
+        gl.setRenderTarget(sim.dyeWrite);
+        gl.render(sim.dyeScene, sim.orthoCam);
+        const td = sim.dyeRead;
+        sim.dyeRead = sim.dyeWrite;
+        sim.dyeWrite = td;
       }
 
-      pulseGlowRef.current = Math.max(0, pulseGlowRef.current - dt * 1.35);
+      gl.setClearColor(0x04060b, 1);
+      gl.setRenderTarget(prevTarget);
+      sim.initialized = true;
     }
 
-    // 三种前沿流体模式平滑过渡权重
+    // 三种奢华液态模式平滑插值
     const weights = modeWeightsRef.current;
-    const modeRate = 1.0 - Math.exp(-dt * 4.5);
+    const modeRate = 1 - Math.exp(-dt * 4.8);
     for (let i = 0; i < 3; i += 1) {
-      const target = i === activeMode ? 1.0 : 0.0;
+      const target = i === activeMode ? 1 : 0;
       weights[i] += (target - weights[i]) * modeRate;
     }
-    const sum = weights[0] + weights[1] + weights[2] || 1.0;
-    const w0 = weights[0] / sum;
-    const w1 = weights[1] / sum;
-    const w2 = weights[2] / sum;
+    const wSum = weights[0] + weights[1] + weights[2] || 1;
+    const w0 = weights[0] / wSum;
+    const w1 = weights[1] / wSum;
+    const w2 = weights[2] / wSum;
 
-    // 同步主流体膜面着色器 uniforms
-    const mUniforms = membraneMaterial.uniforms;
-    mUniforms.uTime.value = timeRef.current;
-    mUniforms.uIntensity.value = intensity;
-    mUniforms.uSpeed.value = speed;
-    mUniforms.uDetail.value = detail;
-    mUniforms.uReduced.value = reduced ? 1 : 0;
-    mUniforms.uMode0.value = w0;
-    mUniforms.uMode1.value = w1;
-    mUniforms.uMode2.value = w2;
-    mUniforms.uPulseGlow.value = pulseGlowRef.current;
+    if (!paused) {
+      const stepDt = dt * (reduced ? 0.38 : 1.0);
+      timeRef.current += stepDt;
 
-    // 同步外圈光丝框与漂浮液滴配色
-    paletteCache.outA.setRGB(
-      paletteCache.m0A.r * w0 + paletteCache.m1A.r * w1 + paletteCache.m2A.r * w2,
-      paletteCache.m0A.g * w0 + paletteCache.m1A.g * w1 + paletteCache.m2A.g * w2,
-      paletteCache.m0A.b * w0 + paletteCache.m1A.b * w1 + paletteCache.m2A.b * w2,
-    );
-    paletteCache.outB.setRGB(
-      paletteCache.m0B.r * w0 + paletteCache.m1B.r * w1 + paletteCache.m2B.r * w2,
-      paletteCache.m0B.g * w0 + paletteCache.m1B.g * w1 + paletteCache.m2B.g * w2,
-      paletteCache.m0B.b * w0 + paletteCache.m1B.b * w1 + paletteCache.m2B.b * w2,
-    );
+      const prevTarget = gl.getRenderTarget();
+      const activeFlag = pointerMovedRef.current ? 1 : 0;
 
-    frameMaterial.uniforms.uTime.value = timeRef.current;
-    frameMaterial.uniforms.uPulseGlow.value = pulseGlowRef.current;
-    frameMaterial.uniforms.uAccent.value.copy(paletteCache.outA);
+      // Pass 1: 速度场平流 + Curl 剪切 + 鼠标动量注入
+      const vu = sim.velMat.uniforms;
+      vu.uVel.value = sim.velRead.texture;
+      vu.uDt.value = stepDt;
+      vu.uTime.value = timeRef.current;
+      vu.uIntensity.value = intensity;
+      vu.uSpeed.value = speed;
+      vu.uDetail.value = detail;
+      vu.uAspect.value = aspect;
+      vu.uPrevPointer.value.copy(prevPointerUvRef.current);
+      vu.uPointer.value.copy(pointerUvRef.current);
+      vu.uPointerVel.value.copy(pointerVelRef.current);
+      vu.uPointerActive.value = activeFlag;
+      vu.uPulsePos.value.copy(pulsePosRef.current);
+      vu.uPulseStrength.value = pulseStrengthRef.current;
 
-    dropletsMaterial.uniforms.uTime.value = timeRef.current;
-    dropletsMaterial.uniforms.uSpeed.value = speed;
-    dropletsMaterial.uniforms.uIntensity.value = intensity;
-    dropletsMaterial.uniforms.uPixelRatio.value = Math.min(gl.getPixelRatio(), 2);
-    dropletsMaterial.uniforms.uReduced.value = reduced ? 1 : 0;
-    dropletsMaterial.uniforms.uPulseGlow.value = pulseGlowRef.current;
-    dropletsMaterial.uniforms.uColorA.value.copy(paletteCache.outA);
-    dropletsMaterial.uniforms.uColorB.value.copy(paletteCache.outB);
+      gl.setRenderTarget(sim.velWrite);
+      gl.render(sim.velScene, sim.orthoCam);
+
+      // 交换速度场读写缓冲
+      const tmpVel = sim.velRead;
+      sim.velRead = sim.velWrite;
+      sim.velWrite = tmpVel;
+
+      // Pass 2: 颜料与高度场沿最新速度场平流
+      const du = sim.dyeMat.uniforms;
+      du.uVel.value = sim.velRead.texture;
+      du.uDye.value = sim.dyeRead.texture;
+      du.uDt.value = stepDt;
+      du.uTime.value = timeRef.current;
+      du.uIntensity.value = intensity;
+      du.uSpeed.value = speed;
+      du.uAspect.value = aspect;
+      du.uPrevPointer.value.copy(prevPointerUvRef.current);
+      du.uPointer.value.copy(pointerUvRef.current);
+      du.uPointerVel.value.copy(pointerVelRef.current);
+      du.uPointerActive.value = activeFlag;
+      du.uPulsePos.value.copy(pulsePosRef.current);
+      du.uPulseStrength.value = pulseStrengthRef.current;
+
+      gl.setRenderTarget(sim.dyeWrite);
+      gl.render(sim.dyeScene, sim.orthoCam);
+
+      const tmpDye = sim.dyeRead;
+      sim.dyeRead = sim.dyeWrite;
+      sim.dyeWrite = tmpDye;
+
+      gl.setRenderTarget(prevTarget);
+
+      // 单帧动量注入后重置移动标志并衰减脉冲
+      pointerMovedRef.current = false;
+      pulseStrengthRef.current *= Math.exp(-dt * 7.5);
+      if (pulseStrengthRef.current < 0.005) pulseStrengthRef.current = 0;
+    }
+
+    // 同步全屏液态光学显示材质
+    const dispU = sim.displayMat.uniforms;
+    dispU.uDye.value = sim.dyeRead.texture;
+    dispU.uVel.value = sim.velRead.texture;
+    dispU.uTime.value = timeRef.current;
+    dispU.uIntensity.value = intensity;
+    dispU.uDetail.value = detail;
+    dispU.uMode0.value = w0;
+    dispU.uMode1.value = w1;
+    dispU.uMode2.value = w2;
   });
 
   return (
-    <group>
-      <LabCameraRig position={[0, 0, 5.4]} minDistance={3.2} maxDistance={9.5} autoRotate={false} />
-
-      {/* 高细分微弯曲交互式流体膜面 */}
-      <mesh
-        geometry={membraneGeometry}
-        material={membraneMaterial}
-        onPointerMove={handlePointerMove}
-        onPointerDown={handlePointerDown}
-        onPointerOut={handlePointerOut}
-        onClick={handleClick}
-      />
-
-      {/* 外圈微弱科幻框架光丝 */}
-      <mesh geometry={frameGeometry} material={frameMaterial} />
-
-      {/* 漂浮微光流体液滴粒子，增强三维空间纵深 */}
-      <points geometry={dropletsGeometry} material={dropletsMaterial} frustumCulled={false} />
-    </group>
+    <mesh
+      ref={meshRef}
+      geometry={sim.displayGeo}
+      material={sim.displayMat}
+      scale={planeScale}
+      onPointerMove={handlePointerMove}
+      onPointerOut={handlePointerOut}
+      onClick={handleClick}
+    />
   );
 }

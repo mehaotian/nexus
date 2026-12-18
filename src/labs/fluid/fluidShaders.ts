@@ -1,470 +1,351 @@
 /**
- * 流体实验室主膜面顶点着色器：构建微弯曲全息液态幕布，并叠加 C² 边界平滑的三维流体波浪与 28 节点涡旋涟漪起伏。
+ * 02 流体实验室 GPU Ping-Pong 真实流体平流着色器集合：
+ * 包含全屏正交顶点着色器、速度场平流+胶囊线段动量注入着色器、颜料密度场平流着色器、
+ * 以及基于高度场 Sobel 法线重构与三套奢华液态光学渲染的显示着色器。
  */
-export const FLUID_MEMBRANE_VERTEX = /* glsl */ `
-#define TRAIL_COUNT 28
 
-uniform float uTime;
-uniform float uIntensity;
-uniform float uSpeed;
-uniform float uDetail;
-uniform float uReduced;
-uniform vec4 uTrails[TRAIL_COUNT];
-uniform float uTrailAge[TRAIL_COUNT];
-
-varying vec2 vUv;
-varying vec3 vWorldPos;
-varying vec3 vViewDir;
-varying float vElevation;
-
-void main() {
-  vUv = uv;
-
-  float motionScale = mix(1.0, 0.28, uReduced);
-  float t = uTime * (0.55 + uSpeed * 1.15) * motionScale;
-
-  // 微弯曲全息液态能量幕布基础弧面
-  vec3 displaced = position;
-  float curveZ = -(position.x * position.x * 0.016 + position.y * position.y * 0.010);
-
-  // 基础三维流体起伏波浪
-  float freq = 0.65 + uDetail * 0.55;
-  float waveA = sin(position.x * freq + t * 1.05 + cos(position.y * 0.7 - t * 0.65));
-  float waveB = cos(position.y * (freq * 1.15) - t * 0.85 + sin(position.x * 0.55 + t * 0.5));
-  float waveC = sin((position.x - position.y) * 0.9 + t * 1.35) * 0.45;
-  float baseWave = (waveA * 0.46 + waveB * 0.34 + waveC * 0.22) * (0.07 + uIntensity * 0.16) * motionScale;
-
-  // 28 个交互涡旋节点的实时三维涟漪起伏（三次多项式窗口确保边界严格平滑归零）
-  float aspect = 11.5 / 6.8;
-  float rawTrailWave = 0.0;
-  for (int i = 0; i < TRAIL_COUNT; i++) {
-    float age = uTrailAge[i];
-    if (age >= 0.999) continue;
-    vec2 diff = (uv - uTrails[i].xy) * vec2(aspect, 1.0);
-    float d2 = dot(diff, diff);
-    if (d2 >= 0.16) continue;
-    float bound = 1.0 - d2 / 0.16;
-    float smoothWindow = bound * bound * bound;
-    float d = sqrt(d2 + 0.00001);
-    float life = pow(1.0 - age, 1.45);
-    float ripple = sin(d * 34.0 - age * 15.0) * exp(-d * 9.0) * life;
-    float crest = exp(-d2 * 52.0) * life * 0.28;
-    float velBoost = clamp(length(uTrails[i].zw) * 0.85, 0.3, 1.2);
-    rawTrailWave += (ripple * 0.55 + crest) * smoothWindow * velBoost;
+export const FLUID_QUAD_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
   }
+`;
 
-  float trailWave = rawTrailWave / (1.0 + abs(rawTrailWave) * 1.15);
-  float totalElev = baseWave + trailWave * (0.12 + uIntensity * 0.22);
-  displaced.z += curveZ + totalElev;
-
-  vec4 worldPosition = modelMatrix * vec4(displaced, 1.0);
-  vWorldPos = worldPosition.xyz;
-  vViewDir = normalize(cameraPosition - worldPosition.xyz);
-  vElevation = totalElev;
-
-  gl_Position = projectionMatrix * viewMatrix * worldPosition;
-}
+export const FLUID_DISPLAY_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
 `;
 
 /**
- * 流体实验室主膜面片元着色器：C² 无缝 28 节点旋转涡度平流 + 4 层域扭曲 fBM + 解析法线光照 + 三种前沿流体模式。
+ * 速度场平流 + 轻微旋度扰动 + 鼠标胶囊线段真实切向动量注入 + 点击径向水波脉冲。
+ * 速度编码在 [0, 1]（0.5 为零速）以 100% 兼容 HalfFloat 与 UnsignedByte 帧缓冲。
  */
-export const FLUID_MEMBRANE_FRAGMENT = /* glsl */ `
-#define TRAIL_COUNT 28
+export const FLUID_VEL_FRAGMENT = /* glsl */ `
+  precision highp float;
 
-uniform float uTime;
-uniform float uIntensity;
-uniform float uSpeed;
-uniform float uDetail;
-uniform float uReduced;
-uniform float uMode0;
-uniform float uMode1;
-uniform float uMode2;
-uniform float uPulseGlow;
-uniform vec4 uTrails[TRAIL_COUNT];
-uniform float uTrailAge[TRAIL_COUNT];
+  uniform sampler2D uVel;
+  uniform vec2 uTexel;
+  uniform float uDt;
+  uniform float uTime;
+  uniform float uIntensity;
+  uniform float uSpeed;
+  uniform float uDetail;
+  uniform float uAspect;
+  uniform vec2 uPrevPointer;
+  uniform vec2 uPointer;
+  uniform vec2 uPointerVel;
+  uniform float uPointerActive;
+  uniform vec2 uPulsePos;
+  uniform float uPulseStrength;
 
-varying vec2 vUv;
-varying vec3 vWorldPos;
-varying vec3 vViewDir;
-varying float vElevation;
+  varying vec2 vUv;
 
-const mat2 OCT_ROT = mat2(0.80, 0.60, -0.60, 0.80);
-
-mat2 rot2(float a) {
-  float s = sin(a);
-  float c = cos(a);
-  return mat2(c, -s, s, c);
-}
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-vec2 hash22(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.xx + p3.yz) * p3.zy);
-}
-
-float valueNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float fbm2(vec2 p) {
-  float v = 0.56 * valueNoise(p);
-  p = OCT_ROT * p * 2.06 + vec2(1.7, 9.2);
-  v += 0.34 * valueNoise(p);
-  return v;
-}
-
-float fbm3(vec2 p, float detailGain) {
-  float v = 0.0;
-  float amp = 0.54;
-  for (int i = 0; i < 3; i++) {
-    v += amp * valueNoise(p);
-    p = OCT_ROT * p * (2.04 + detailGain * 0.08) + vec2(3.1, 5.7);
-    amp *= mix(0.45, 0.53, detailGain);
+  vec2 decodeVel(vec2 enc) {
+    return (enc - 0.5) * 4.0;
   }
-  return v;
-}
 
-// 生物发光深海焦散细胞网格（仅在深海生物涡模式权重激活时执行）
-vec2 voronoiCaustic(vec2 x, float t) {
-  vec2 n = floor(x);
-  vec2 f = fract(x);
-  float md1 = 8.0;
-  float md2 = 8.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 o = hash22(n + g);
-      o = 0.5 + 0.44 * sin(t * 0.85 + 6.2831 * o);
-      vec2 r = g + o - f;
-      float d = dot(r, r);
-      if (d < md1) {
-        md2 = md1;
-        md1 = d;
-      } else if (d < md2) {
-        md2 = d;
-      }
+  vec2 encodeVel(vec2 v) {
+    return clamp(v * 0.25 + 0.5, 0.0, 1.0);
+  }
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
+  // 计算当前像素到鼠标划过线段的最短距离（纵横比校正，保证拖尾笔触圆润连续）
+  float distToSegment(vec2 p, vec2 a, vec2 b, float aspect) {
+    vec2 pa = (p - a) * vec2(aspect, 1.0);
+    vec2 ba = (b - a) * vec2(aspect, 1.0);
+    float denom = max(dot(ba, ba), 1e-6);
+    float h = clamp(dot(pa, ba) / denom, 0.0, 1.0);
+    return length(pa - ba * h);
+  }
+
+  void main() {
+    vec2 curVel = decodeVel(texture2D(uVel, vUv).xy);
+
+    // 半拉格朗日向后追踪平流
+    float advectStep = uDt * (0.38 + uSpeed * 0.72);
+    vec2 prevUv = clamp(vUv - curVel * advectStep * vec2(1.0 / uAspect, 1.0), 0.002, 0.998);
+    vec2 vel = decodeVel(texture2D(uVel, prevUv).xy);
+
+    // 粘性扩散（四邻域轻微柔化，营造丝绸般真实液体阻尼）
+    vec2 vL = decodeVel(texture2D(uVel, vUv - vec2(uTexel.x, 0.0)).xy);
+    vec2 vR = decodeVel(texture2D(uVel, vUv + vec2(uTexel.x, 0.0)).xy);
+    vec2 vD = decodeVel(texture2D(uVel, vUv - vec2(0.0, uTexel.y)).xy);
+    vec2 vU = decodeVel(texture2D(uVel, vUv + vec2(0.0, uTexel.y)).xy);
+    vec2 avg = (vL + vR + vD + vU) * 0.25;
+    vel = mix(vel, avg, 0.14);
+
+    // 基于无散度 Curl 噪声的自然流体剪切力（让静止或拖尾后的流体自然卷曲舒展）
+    float eps = 0.015;
+    float freq = 2.4 + uDetail * 3.0;
+    vec2 np = vUv * vec2(uAspect, 1.0) * freq + vec2(uTime * 0.14, -uTime * 0.11);
+    float nX = vnoise(np + vec2(eps, 0.0)) - vnoise(np - vec2(eps, 0.0));
+    float nY = vnoise(np + vec2(0.0, eps)) - vnoise(np - vec2(0.0, eps));
+    vec2 curl = vec2(nY, -nX) / (2.0 * eps);
+    vel += curl * uDt * (0.045 + uIntensity * 0.085);
+
+    // 缓慢自驱双流源：无操作时也有优美的深空液态绸带流动
+    vec2 srcA = vec2(0.5 + cos(uTime * 0.34) * 0.28, 0.5 + sin(uTime * 0.48) * 0.22);
+    vec2 srcB = vec2(0.5 + cos(uTime * 0.29 + 3.14) * 0.26, 0.5 + sin(uTime * 0.41 + 1.8) * 0.24);
+    float dA = length((vUv - srcA) * vec2(uAspect, 1.0));
+    float dB = length((vUv - srcB) * vec2(uAspect, 1.0));
+    vec2 dirA = vec2(-sin(uTime * 0.34) * 0.28 * 0.34, cos(uTime * 0.48) * 0.22 * 0.48);
+    vec2 dirB = vec2(-sin(uTime * 0.29 + 3.14) * 0.26 * 0.29, cos(uTime * 0.41 + 1.8) * 0.24 * 0.41);
+    vel += normalize(dirA + 1e-4) * exp(-dA * dA * 180.0) * uDt * (0.48 + uSpeed * 0.52);
+    vel += normalize(dirB + 1e-4) * exp(-dB * dB * 180.0) * uDt * (0.48 + uSpeed * 0.52);
+
+    // 真实鼠标拖拽流体动量注入：严格沿着光标运动矢量向前推动液体，彻底告别生硬漩涡贴图
+    if (uPointerActive > 0.5) {
+      float segDist = distToSegment(vUv, uPrevPointer, uPointer, uAspect);
+      float brushRadius = 0.042 + uIntensity * 0.046;
+      float weight = exp(-(segDist * segDist) / (brushRadius * brushRadius));
+      vel += uPointerVel * weight * (0.72 + uIntensity * 0.95);
     }
+
+    // 点击或脉冲按钮：激发柔和的径向液体波纹推进
+    if (uPulseStrength > 0.01) {
+      vec2 delta = (vUv - uPulsePos) * vec2(uAspect, 1.0);
+      float dist = length(delta);
+      vec2 radialDir = delta / max(dist, 0.002);
+      float ring = exp(-pow((dist - 0.08) * 14.0, 2.0));
+      vel += radialDir * ring * uPulseStrength * (1.25 + uIntensity * 0.85);
+    }
+
+    // 边壁柔和回弹阻尼，避免流体在屏幕边界堆死
+    float edgeMask = smoothstep(0.0, 0.045, vUv.x) * smoothstep(1.0, 0.955, vUv.x)
+                   * smoothstep(0.0, 0.045, vUv.y) * smoothstep(1.0, 0.955, vUv.y);
+    vel *= mix(0.92, 0.986, edgeMask);
+    vel = clamp(vel, vec2(-1.85), vec2(1.85));
+
+    gl_FragColor = vec4(encodeVel(vel), 0.5, 1.0);
   }
-  return vec2(sqrt(md1), sqrt(md2) - sqrt(md1));
-}
+`;
 
-void main() {
-  float aspect = 11.5 / 6.8;
-  float motionScale = mix(1.0, 0.25, uReduced);
-  float t = uTime * (0.48 + uSpeed * 1.18) * motionScale;
+/**
+ * 流体颜料与表面高度场平流着色器：
+ * r/g/b 存储三通道丝绸液体色素浓度，a 存储液面起伏高度用于实时法线高光计算。
+ */
+export const FLUID_DYE_FRAGMENT = /* glsl */ `
+  precision highp float;
 
-  // 居中且等比的流体域坐标
-  vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
+  uniform sampler2D uVel;
+  uniform sampler2D uDye;
+  uniform vec2 uTexel;
+  uniform float uDt;
+  uniform float uTime;
+  uniform float uIntensity;
+  uniform float uSpeed;
+  uniform float uAspect;
+  uniform vec2 uPrevPointer;
+  uniform vec2 uPointer;
+  uniform vec2 uPointerVel;
+  uniform float uPointerActive;
+  uniform vec2 uPulsePos;
+  uniform float uPulseStrength;
 
-  // --- 1. 28 节点多轨迹涡旋平流引擎（三次平滑截断窗口彻底消除圆形接缝） ---
-  vec2 advectedP = p;
-  vec2 totalRippleGrad = vec2(0.0);
-  float rawVortex = 0.0;
-  float rawShear = 0.0;
-  float rippleSum = 0.0;
+  varying vec2 vUv;
 
-  float swirlPower = 0.52 + uIntensity * 1.05;
-  const float MAX_D2 = 0.16;
-
-  for (int i = 0; i < TRAIL_COUNT; i++) {
-    float age = uTrailAge[i];
-    if (age >= 0.999) continue;
-
-    vec2 nodeCenter = (uTrails[i].xy - 0.5) * vec2(aspect, 1.0);
-    vec2 vel = uTrails[i].zw;
-    vec2 rel = advectedP - nodeCenter;
-    float d2 = dot(rel, rel);
-    if (d2 >= MAX_D2) continue;
-
-    // C² 紧支集衰减窗：在截断半径处函数值与一二阶导数严格归零，绝无圆弧硬边
-    float bound = 1.0 - d2 / MAX_D2;
-    float smoothWindow = bound * bound * bound;
-
-    float dist = sqrt(d2 + 0.00001);
-    float life = pow(1.0 - age, 1.45) * smoothstep(0.0, 0.03, age + 0.015);
-    float speedMag = clamp(length(vel), 0.15, 1.85);
-
-    float radiusSpread = 24.0 / (1.0 + age * 2.2);
-    float kernel = exp(-d2 * radiusSpread) * smoothWindow * life;
-    float spinSign = (vel.x - vel.y) >= 0.0 ? 1.0 : -1.0;
-    float angle = spinSign * kernel * swirlPower * (1.55 + speedMag * 0.85);
-    vec2 swirled = rot2(angle) * rel;
-
-    advectedP = nodeCenter + swirled - vel * kernel * 0.12 * swirlPower;
-
-    float wavePhase = dist * 40.0 - age * 16.0;
-    float waveEnv = exp(-dist * 10.5) * smoothWindow * life * (0.4 + speedMag * 0.42);
-    float ripple = sin(wavePhase) * waveEnv;
-    float dRipple = cos(wavePhase) * 40.0 * waveEnv * 0.015;
-
-    rippleSum += ripple;
-    totalRippleGrad += (rel / dist) * dRipple;
-    rawVortex += kernel * (0.38 + speedMag * 0.36);
-    rawShear += exp(-abs(dist - (0.025 + age * 0.11)) * 38.0) * smoothWindow * life * (0.32 + speedMag * 0.42);
+  vec2 decodeVel(vec2 enc) {
+    return (enc - 0.5) * 4.0;
   }
 
-  // 柔和饱和压缩，确保多轨迹叠加后依然色彩浓郁、高暗对比鲜明
-  float vortexEnergy = 1.0 - exp(-rawVortex * 0.58);
-  float shearTear = 1.0 - exp(-rawShear * 0.65);
-  rippleSum = rippleSum / (1.0 + abs(rippleSum) * 1.15);
-
-  // --- 2. 四层域扭曲 fBM（活体极光 / 液态铬金翻涌质感） ---
-  float warpScale = 2.2 + uDetail * 1.4;
-  vec2 domain = advectedP * warpScale;
-
-  // Layer 1 (q)
-  vec2 q = vec2(
-    fbm2(domain + vec2(t * 0.2, -t * 0.15)),
-    fbm2(domain + vec2(5.2 - t * 0.17, 1.3 + t * 0.21))
-  );
-
-  // Layer 2 (r)
-  float warpAmp = 1.55 + uIntensity * 1.1;
-  vec2 r = vec2(
-    fbm2(domain + warpAmp * q + vec2(1.7 + t * 0.25, 9.2 - t * 0.19)),
-    fbm2(domain + warpAmp * q + vec2(8.3 - t * 0.22, 2.8 + t * 0.24))
-  );
-
-  // Layer 3 (s)
-  vec2 s = vec2(
-    fbm2(domain + (warpAmp * 1.18) * r + vec2(-t * 0.28, t * 0.22)),
-    fbm2(domain + (warpAmp * 1.18) * r + vec2(4.6 + t * 0.2, -3.4 - t * 0.25))
-  );
-
-  // Layer 4 (f) + 局部解析法线差分
-  vec2 finalCoord = domain + (1.45 + uDetail * 0.85) * s + vec2(t * 0.09, -t * 0.07);
-  float f = fbm3(finalCoord, uDetail);
-  float eps = 0.036;
-  float fx = fbm3(finalCoord + vec2(eps, 0.0), uDetail);
-  float fy = fbm3(finalCoord + vec2(0.0, eps), uDetail);
-
-  float heightBoost = 1.35 + uIntensity * 1.45;
-  vec2 grad = vec2(fx - f, fy - f) / eps;
-  grad = grad * (0.48 + uDetail * 0.36) * heightBoost + totalRippleGrad * (0.75 + uIntensity * 0.65);
-  vec3 N = normalize(vec3(-grad.x, -grad.y, 1.0));
-  vec3 V = normalize(vViewDir);
-
-  float ndotv = clamp(dot(N, V), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndotv, 2.8);
-  float ridge = pow(1.0 - abs(f * 2.0 - 1.0), 3.4);
-  float qLen = clamp(length(q), 0.0, 1.6);
-  float sLen = clamp(length(s), 0.0, 1.6);
-
-  vec3 color = vec3(0.0);
-
-  // --- 3. 模式 0：极光等离子（深空黑曜底色上撕裂出电青 #38F8D4、钴蓝 #4C7BFF 与品红紫 #E056FD） ---
-  if (uMode0 > 0.005) {
-    vec3 obsidian = vec3(0.009, 0.014, 0.034);
-    vec3 aCyan = vec3(0.22, 0.973, 0.831);
-    vec3 aCobalt = vec3(0.298, 0.482, 1.0);
-    vec3 aMagenta = vec3(0.878, 0.337, 0.992);
-
-    float band = smoothstep(0.36, 0.90, f);
-    float ribbon = smoothstep(0.28, 0.98, ridge);
-
-    vec3 colAurora = mix(obsidian, aCobalt * 0.42, band * 0.68);
-    colAurora = mix(colAurora, aMagenta * 0.58, smoothstep(0.62, 1.22, sLen) * band * 0.72);
-    colAurora += aCyan * pow(ribbon, 1.6) * (0.55 + uIntensity * 0.55) * (0.65 + uDetail * 0.42);
-    colAurora += aMagenta * fresnel * (0.32 + uIntensity * 0.34);
-
-    // 交互涡旋撕裂出锐利电青-品红极光等离子丝带
-    vec3 tearTint = mix(aCyan, aMagenta, smoothstep(0.25, 0.85, q.x));
-    colAurora += tearTint * vortexEnergy * (0.42 + uIntensity * 0.38);
-    colAurora += mix(aCyan, vec3(0.95, 1.0, 1.0), 0.32) * shearTear * (0.58 + uIntensity * 0.4);
-    colAurora += aCobalt * max(rippleSum, 0.0) * 0.32;
-
-    color += colAurora * uMode0;
+  float distToSegment(vec2 p, vec2 a, vec2 b, float aspect) {
+    vec2 pa = (p - a) * vec2(aspect, 1.0);
+    vec2 ba = (b - a) * vec2(aspect, 1.0);
+    float denom = max(dot(ba, ba), 1e-6);
+    float h = clamp(dot(pa, ba) / denom, 0.0, 1.0);
+    return length(pa - ba * h);
   }
 
-  // --- 4. 模式 1：液态铬金（高对比液态水银 + 虚拟双色棚拍高光 + 菲涅尔色散边缘） ---
-  if (uMode1 > 0.005) {
-    vec3 L1 = normalize(vec3(0.62, 0.68, 0.78));
-    vec3 L2 = normalize(vec3(-0.74, -0.35, 0.62));
+  void main() {
+    vec2 vel = decodeVel(texture2D(uVel, vUv).xy);
+    float advectStep = uDt * (0.42 + uSpeed * 0.78);
+    vec2 prevUv = clamp(vUv - vel * advectStep * vec2(1.0 / uAspect, 1.0), 0.002, 0.998);
+
+    vec4 dye = texture2D(uDye, prevUv);
+
+    // 适度粘性弥散使液体锋面保持 3~4 texel 丝绒过渡，彻底消除激波阶梯锯齿
+    vec4 dL = texture2D(uDye, prevUv - vec2(uTexel.x, 0.0));
+    vec4 dR = texture2D(uDye, prevUv + vec2(uTexel.x, 0.0));
+    vec4 dD = texture2D(uDye, prevUv - vec2(0.0, uTexel.y));
+    vec4 dU = texture2D(uDye, prevUv + vec2(0.0, uTexel.y));
+    dye = mix(dye, (dL + dR + dD + dU) * 0.25, 0.095);
+
+    // 缓慢自然消融，使拖尾保留 4~6 秒的诗意流动感
+    float decay = mix(0.9945, 0.9885, uSpeed * 0.45);
+    dye *= decay;
+
+    // 三股缓慢游走的自驱微光液源，入场即呈现丰盈流动的高定丝绸流体
+    vec2 srcA = vec2(0.5 + cos(uTime * 0.34) * 0.30, 0.5 + sin(uTime * 0.48) * 0.24);
+    vec2 srcB = vec2(0.5 + cos(uTime * 0.29 + 2.15) * 0.28, 0.5 + sin(uTime * 0.41 + 1.4) * 0.26);
+    vec2 srcC = vec2(0.5 + cos(uTime * 0.23 + 4.3) * 0.24, 0.5 + sin(uTime * 0.37 + 3.2) * 0.20);
+    float gA = exp(-dot((vUv - srcA) * vec2(uAspect, 1.0), (vUv - srcA) * vec2(uAspect, 1.0)) * 150.0);
+    float gB = exp(-dot((vUv - srcB) * vec2(uAspect, 1.0), (vUv - srcB) * vec2(uAspect, 1.0)) * 150.0);
+    float gC = exp(-dot((vUv - srcC) * vec2(uAspect, 1.0), (vUv - srcC) * vec2(uAspect, 1.0)) * 170.0);
+    dye.r += (gA * 1.35 + gC * 0.45) * uDt;
+    dye.g += (gB * 1.35 + gA * 0.3) * uDt;
+    dye.b += (gC * 1.25 + gB * 0.55) * uDt;
+    dye.a += (gA + gB + gC * 0.85) * uDt * 1.05;
+
+    // 鼠标划过注入丝滑流光液带（按光标速度动态改变笔触明度与层次）
+    if (uPointerActive > 0.5) {
+      float segDist = distToSegment(vUv, uPrevPointer, uPointer, uAspect);
+      float speedMag = clamp(length(uPointerVel) * 0.85, 0.18, 1.8);
+      float radius = 0.024 + uIntensity * 0.032;
+      float splat = exp(-(segDist * segDist) / (radius * radius)) * speedMag;
+
+      float phase = uTime * 1.35 + vUv.x * 2.2;
+      vec3 ink = vec3(
+        0.55 + 0.45 * sin(phase),
+        0.55 + 0.45 * sin(phase + 2.094),
+        0.55 + 0.45 * sin(phase + 4.188)
+      );
+      dye.rgb += ink * splat * (0.28 + uIntensity * 0.36);
+      dye.a += splat * (0.34 + uIntensity * 0.32);
+    }
+
+    // 点击或脉冲按钮注入一朵径向绽放的液态光晕
+    if (uPulseStrength > 0.01) {
+      vec2 delta = (vUv - uPulsePos) * vec2(uAspect, 1.0);
+      float dist = length(delta);
+      float ring = exp(-pow((dist - 0.065) * 16.0, 2.0));
+      float core = exp(-dist * dist * 160.0);
+      float s = (ring * 0.85 + core * 0.5) * uPulseStrength;
+      dye.rgb += vec3(0.85, 0.92, 0.78) * s * 0.55;
+      dye.a += s * 0.75;
+    }
+
+    gl_FragColor = clamp(dye, 0.0, 1.85);
+  }
+`;
+
+/**
+ * 全视口液态光学渲染显示着色器：
+ * 利用 Sobel 算子实时计算流体表面法线，叠加双棚拍镜面高光、菲涅尔边缘光与三种奢华液态材质配色。
+ */
+export const FLUID_DISPLAY_FRAGMENT = /* glsl */ `
+  precision highp float;
+
+  uniform sampler2D uDye;
+  uniform sampler2D uVel;
+  uniform vec2 uTexel;
+  uniform float uTime;
+  uniform float uIntensity;
+  uniform float uDetail;
+  uniform float uMode0;
+  uniform float uMode1;
+  uniform float uMode2;
+
+  varying vec2 vUv;
+
+  float sampleHeight(vec2 uv) {
+    vec4 d = texture2D(uDye, uv);
+    return smoothstep(0.0, 1.55, d.a * 0.68 + (d.r + d.g + d.b) * 0.24);
+  }
+
+  void main() {
+    // 5 点平滑读取颜料场，彻底消除低频离散纹路
+    vec2 t1 = uTexel * 1.25;
+    vec4 dye = texture2D(uDye, vUv) * 0.44
+      + (texture2D(uDye, vUv + vec2(t1.x, 0.0))
+      + texture2D(uDye, vUv - vec2(t1.x, 0.0))
+      + texture2D(uDye, vUv + vec2(0.0, t1.y))
+      + texture2D(uDye, vUv - vec2(0.0, t1.y))) * 0.14;
+    vec2 vel = (texture2D(uVel, vUv).xy - 0.5) * 4.0;
+    float velMag = length(vel);
+
+    // 3x3 全权重 Sobel 算子重构柔滑三维液面法线，彻底消除像素阶梯锯齿
+    vec2 s = uTexel * (2.1 + uDetail * 1.1);
+    float tl = sampleHeight(vUv + vec2(-s.x,  s.y));
+    float tc = sampleHeight(vUv + vec2( 0.0,  s.y));
+    float tr = sampleHeight(vUv + vec2( s.x,  s.y));
+    float ml = sampleHeight(vUv + vec2(-s.x,  0.0));
+    float mr = sampleHeight(vUv + vec2( s.x,  0.0));
+    float bl = sampleHeight(vUv + vec2(-s.x, -s.y));
+    float bc = sampleHeight(vUv + vec2( 0.0, -s.y));
+    float br = sampleHeight(vUv + vec2( s.x, -s.y));
+
+    float gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
+    float gy = (tl + 2.0 * tc + tr) - (bl + 2.0 * bc + br);
+
+    float slopeScale = 0.72 + uDetail * 0.95 + uIntensity * 0.45;
+    vec3 N = normalize(vec3(-gx * slopeScale, -gy * slopeScale, 1.0));
+    vec3 V = vec3(0.0, 0.0, 1.0);
+
+    // 双角度摄影棚高光光源（暖香槟金主光 + 冷铂白逆光）
+    vec3 L1 = normalize(vec3(0.55, 0.68, 0.72));
+    vec3 L2 = normalize(vec3(-0.62, -0.35, 0.78));
     vec3 H1 = normalize(L1 + V);
     vec3 H2 = normalize(L2 + V);
 
-    vec3 R = reflect(-V, N);
-    float studioBandA = smoothstep(0.28, 0.94, sin(R.x * 5.2 + R.y * 2.5 + f * 3.4) * 0.5 + 0.5);
-    float studioBandB = smoothstep(0.45, 0.96, cos(R.y * 6.0 - R.x * 2.8 + s.x * 2.8) * 0.5 + 0.5);
-    float specKey = pow(max(dot(N, H1), 0.0), mix(30.0, 72.0, uDetail));
-    float specSharp = pow(max(dot(N, H1), 0.0), 160.0);
-    float specRim = pow(max(dot(N, H2), 0.0), mix(20.0, 48.0, uDetail));
+    float spec1 = pow(max(dot(N, H1), 0.0), 22.0 + uDetail * 18.0);
+    float spec2 = pow(max(dot(N, H2), 0.0), 14.0 + uDetail * 14.0);
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.2);
 
-    vec3 chromeDark = vec3(0.015, 0.022, 0.044);
-    vec3 chromeMid = vec3(0.30, 0.38, 0.50);
-    vec3 studioCool = vec3(0.56, 0.86, 1.0);
-    vec3 studioWarm = vec3(0.84, 0.64, 1.0);
+    float density = clamp(length(dye.rgb) * 0.78 + dye.a * 0.35, 0.0, 1.4);
+    float silkMask = smoothstep(0.03, 0.92, density);
 
-    vec3 colChrome = mix(chromeDark, chromeMid, studioBandA * 0.72 + f * 0.2);
-    colChrome = mix(colChrome, studioCool * 0.74, studioBandB * 0.45);
-    colChrome += studioCool * specKey * (0.68 + uIntensity * 0.5);
-    colChrome += vec3(0.98, 0.99, 1.0) * specSharp * (1.1 + uIntensity * 0.72);
-    colChrome += studioWarm * specRim * (0.58 + uIntensity * 0.45);
+    // 模式 0：极光等离子（黑曜深空底 + 青翠极光 + 香槟金丝 + 皇家靛紫）
+    vec3 auroraBase = vec3(0.015, 0.024, 0.048);
+    vec3 auroraCyan = vec3(0.14, 0.86, 0.78);
+    vec3 auroraGold = vec3(0.92, 0.78, 0.56);
+    vec3 auroraViolet = vec3(0.46, 0.34, 0.96);
+    vec3 col0 = auroraBase
+      + auroraCyan * pow(dye.r, 1.1) * 0.78
+      + auroraViolet * pow(dye.g, 1.15) * 0.82
+      + auroraGold * pow(dye.b, 1.25) * 0.72;
+    col0 += vec3(0.96, 0.9, 0.78) * spec1 * (0.55 + silkMask * 0.65);
+    col0 += vec3(0.42, 0.88, 1.0) * spec2 * 0.35;
+    col0 += mix(auroraCyan, auroraGold, 0.5) * fresnel * (0.28 + velMag * 0.25);
 
-    // 菲涅尔色散虹彩边缘
-    vec3 dispersion = 0.5 + 0.5 * cos(6.2831 * (fresnel * 1.15 + qLen * 0.42 + vortexEnergy * 0.45 + vec3(0.0, 0.33, 0.67)));
-    colChrome += dispersion * (fresnel * (0.48 + uDetail * 0.62) + shearTear * 0.45);
-    colChrome += vec3(0.62, 0.92, 1.0) * vortexEnergy * 0.28;
+    // 模式 1：液态铬金（抛光熔融水银 + 香槟暗金镜面反射）
+    vec3 chromeDark = vec3(0.022, 0.026, 0.038);
+    vec3 chromeMid = vec3(0.28, 0.32, 0.42);
+    vec3 chromeChampagne = vec3(0.94, 0.81, 0.6);
+    vec3 chromePlatinum = vec3(0.92, 0.96, 1.0);
+    float envWave = 0.5 + 0.5 * sin(N.x * 5.2 + N.y * 4.4 + uTime * 0.45);
+    vec3 col1 = mix(chromeDark, chromeMid, silkMask * 0.78);
+    col1 = mix(col1, chromeChampagne * 0.62, smoothstep(0.35, 0.95, envWave) * silkMask * 0.75);
+    col1 += chromePlatinum * spec1 * (1.15 + silkMask * 0.65);
+    col1 += chromeChampagne * spec2 * (0.82 + silkMask * 0.45);
+    col1 += chromePlatinum * fresnel * 0.52;
 
-    color += colChrome * uMode1;
+    // 模式 2：深海生物涡（深渊靛蓝 + 生物荧光翡翠 + 珍珠柔辉）
+    vec3 abyssBase = vec3(0.012, 0.022, 0.052);
+    vec3 abyssEmerald = vec3(0.1, 0.92, 0.68);
+    vec3 abyssSapphire = vec3(0.18, 0.48, 0.98);
+    vec3 abyssPearl = vec3(0.84, 0.96, 0.98);
+    vec3 col2 = abyssBase
+      + abyssSapphire * pow(dye.r + dye.b * 0.4, 1.05) * 0.75
+      + abyssEmerald * pow(dye.g, 1.15) * 0.88;
+    float caustic = pow(max(0.0, fresnel * 0.85 + spec1 * 0.9), 2.2);
+    col2 += abyssPearl * caustic * (0.55 + silkMask * 0.6);
+    col2 += abyssEmerald * spec2 * 0.42;
+
+    vec3 finalCol = col0 * uMode0 + col1 * uMode1 + col2 * uMode2;
+
+    // 边缘极轻柔暗角，使全屏流体与 NEXUS 黑曜界面自然融为一体
+    vec2 centered = (vUv - 0.5) * 2.0;
+    float vig = 1.0 - dot(centered, centered) * 0.18;
+    finalCol *= clamp(vig, 0.55, 1.0);
+
+    gl_FragColor = vec4(finalCol, 1.0);
   }
-
-  // --- 5. 模式 2：深海生物涡（深渊蓝黑 + 高荧光青绿与靛蓝细胞焦散涡流） ---
-  if (uMode2 > 0.005) {
-    vec2 causticCell = voronoiCaustic(advectedP * (3.2 + uDetail * 2.0) + s * 1.35, t);
-    float cellWall = exp(-causticCell.y * mix(6.5, 11.0, uDetail));
-    float cellCore = smoothstep(0.50, 0.05, causticCell.x);
-
-    vec3 abyssBase = vec3(0.006, 0.018, 0.052);
-    vec3 bioTeal = vec3(0.12, 0.98, 0.80);
-    vec3 bioEmerald = vec3(0.06, 0.86, 0.64);
-    vec3 bioIndigo = vec3(0.22, 0.36, 1.0);
-
-    vec3 colBio = mix(abyssBase, bioIndigo * 0.42, smoothstep(0.32, 0.9, f * 0.7 + sLen * 0.3));
-    colBio += mix(bioEmerald, bioTeal, ridge) * cellWall * (0.68 + uIntensity * 0.58);
-    colBio += bioIndigo * cellCore * 0.32;
-    float bioPulse = 0.72 + 0.28 * sin(t * 2.4 + f * 9.0 + causticCell.x * 6.0);
-    colBio += bioTeal * (vortexEnergy * 0.45 + shearTear * 0.55) * bioPulse * (0.7 + uIntensity * 0.45);
-    colBio += vec3(0.76, 1.0, 0.95) * pow(cellWall, 3.2) * (0.3 + vortexEnergy * 0.48);
-
-    color += colBio * uMode2;
-  }
-
-  // 三维起伏迎光微提亮，强化实体流体厚度感
-  color *= (0.94 + clamp(vElevation * 0.8, -0.16, 0.28));
-
-  // 全息幕布柔化圆角边界与外缘细光丝
-  vec2 edge = abs(vUv - 0.5) * 2.0;
-  vec2 corner = max(edge - vec2(0.86, 0.82), 0.0) / vec2(0.14, 0.18);
-  float edgeDist = length(corner);
-  float frameMask = 1.0 - smoothstep(0.76, 1.02, edgeDist);
-  float rimLine = exp(-pow(edgeDist - 0.88, 2.0) / 0.0022);
-
-  vec3 accentRim =
-    vec3(0.22, 0.97, 0.83) * uMode0 +
-    vec3(0.72, 0.88, 1.0) * uMode1 +
-    vec3(0.14, 0.96, 0.78) * uMode2;
-
-  color += accentRim * rimLine * (0.38 + uPulseGlow * 0.65);
-  color += accentRim * uPulseGlow * 0.08;
-
-  gl_FragColor = vec4(color * frameMask, frameMask);
-}
-`;
-
-/**
- * 流体实验室外圈科技光丝框顶点着色器：与流体幕布共享同一弧面曲率。
- */
-export const FLUID_FRAME_VERTEX = /* glsl */ `
-varying vec2 vUv;
-
-void main() {
-  vUv = uv;
-  vec3 p = position;
-  p.z -= (p.x * p.x * 0.016 + p.y * p.y * 0.010) - 0.04;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-}
-`;
-
-/**
- * 流体实验室外圈科技光丝框片元着色器：绘制微弱科幻框架光丝与扫描微光。
- */
-export const FLUID_FRAME_FRAGMENT = /* glsl */ `
-uniform float uTime;
-uniform float uPulseGlow;
-uniform vec3 uAccent;
-
-varying vec2 vUv;
-
-void main() {
-  vec2 d = abs(vUv - 0.5) * 2.0;
-  float borderDist = max(d.x, d.y);
-  if (borderDist < 0.975) discard;
-
-  float thinLine = exp(-pow(borderDist - 0.99, 2.0) / 0.000032);
-  float scan = 0.55 + 0.45 * sin((vUv.x + vUv.y) * 14.0 - uTime * 1.8);
-  float cornerBoost = smoothstep(0.76, 0.99, min(d.x, d.y));
-  float alpha = clamp(thinLine * (0.35 + cornerBoost * 0.65) * (0.7 + scan * 0.3 + uPulseGlow * 0.8), 0.0, 1.0);
-  if (alpha < 0.01) discard;
-
-  vec3 col = uAccent * (0.95 + cornerBoost * 0.75 + uPulseGlow * 0.9);
-  gl_FragColor = vec4(col, alpha * 0.75);
-}
-`;
-
-/**
- * 流体实验室漂浮微光液滴粒子顶点着色器：增强三维纵深感与视差层次。
- */
-export const FLUID_DROPLET_VERTEX = /* glsl */ `
-attribute vec4 aDropMeta;
-
-uniform float uTime;
-uniform float uSpeed;
-uniform float uIntensity;
-uniform float uPixelRatio;
-uniform float uReduced;
-uniform float uPulseGlow;
-
-varying float vSpark;
-varying float vHue;
-
-void main() {
-  float motionScale = mix(1.0, 0.25, uReduced);
-  float t = uTime * (0.45 + uSpeed * 0.85) * motionScale;
-
-  vec3 p = position;
-  float phase = aDropMeta.x * 6.2831;
-  p.x += sin(t * 0.65 + phase) * 0.24;
-  p.y += cos(t * 0.52 + phase * 1.3) * 0.28 + fract(t * 0.045 * aDropMeta.y + aDropMeta.x) * 0.5 - 0.25;
-  p.z += sin(t * 0.75 + phase * 0.7) * 0.2;
-
-  vSpark = 0.55 + 0.45 * sin(t * 2.2 + phase * 2.0) + uPulseGlow * 0.5;
-  vHue = aDropMeta.z;
-
-  vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
-  gl_Position = projectionMatrix * mvPos;
-
-  float baseSize = aDropMeta.w * (1.0 + uIntensity * 0.3 + uPulseGlow * 0.35);
-  gl_PointSize = clamp((baseSize * 16.0 * uPixelRatio) / max(-mvPos.z, 1.5), 2.5, 26.0);
-}
-`;
-
-/**
- * 流体实验室漂浮微光液滴粒子片元着色器：柔和球形液滴高光与模式配色同步。
- */
-export const FLUID_DROPLET_FRAGMENT = /* glsl */ `
-uniform vec3 uColorA;
-uniform vec3 uColorB;
-
-varying float vSpark;
-varying float vHue;
-
-void main() {
-  vec2 c = gl_PointCoord - 0.5;
-  float r = length(c) * 2.0;
-  if (r > 1.0) discard;
-
-  float core = exp(-r * r * 12.0);
-  float halo = exp(-r * 3.4) * (1.0 - r);
-  vec3 tint = mix(uColorA, uColorB, vHue);
-  vec3 col = tint * halo * 1.15 * vSpark + vec3(1.0) * core * 1.05 * vSpark;
-  float alpha = clamp((halo * 0.65 + core * 0.85) * 0.72, 0.0, 1.0);
-  if (alpha < 0.008) discard;
-
-  gl_FragColor = vec4(col, alpha);
-}
 `;

@@ -1,630 +1,419 @@
-import { Color, MeshPhysicalMaterial, ShaderMaterial, DoubleSide, AdditiveBlending, Vector3 } from "three";
+import {
+  AdditiveBlending,
+  Color,
+  DoubleSide,
+  ShaderMaterial,
+  Vector3,
+} from "three";
 
-export type OpticalUniforms = {
+/**
+ * 05 材质实验室高端摄影棚光学着色器集合：
+ * 彻底告别高饱和荧光塑料感，以真实光学薄膜干涉、镜面液态水银与金缮熔金黑曜石展现博物馆级材质美学。
+ */
+
+export type OpticalUniformMap = {
   uTime: { value: number };
   uIntensity: { value: number };
-  uSpeed: { value: number };
   uDetail: { value: number };
-  uReduced: { value: number };
   uPulseProgress: { value: number };
   uPulseStrength: { value: number };
   uLightPos0: { value: Vector3 };
   uLightPos1: { value: Vector3 };
-  uLightPos2: { value: Vector3 };
-  uLightColor0: { value: Color };
-  uLightColor1: { value: Color };
-  uLightColor2: { value: Color };
 };
-
-export type MercuryUniforms = {
-  uTime: { value: number };
-  uIntensity: { value: number };
-  uSpeed: { value: number };
-  uDetail: { value: number };
-  uReduced: { value: number };
-  uPulseProgress: { value: number };
-  uPulseStrength: { value: number };
-};
-
-export type ScanShellUniforms = {
-  uProgress: { value: number };
-  uStrength: { value: number };
-  uColorA: { value: Color };
-  uColorB: { value: Color };
-};
-
-const GLSL_NOISE_HELPERS = /* glsl */ `
-float hash31(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-
-vec3 hash33(vec3 p3) {
-  p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));
-  p3 += dot(p3, p3.yxz + 33.33);
-  return fract((p3.xxy + p3.yxx) * p3.zyx);
-}
-
-float valueNoise3D(vec3 x) {
-  vec3 i = floor(x);
-  vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-
-  float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
-  float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
-  float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
-  float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
-  float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
-  float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
-  float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
-  float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
-
-  float nx00 = mix(n000, n100, f.x);
-  float nx10 = mix(n010, n110, f.x);
-  float nx01 = mix(n001, n101, f.x);
-  float nx11 = mix(n011, n111, f.x);
-
-  float nxy0 = mix(nx00, nx10, f.y);
-  float nxy1 = mix(nx01, nx11, f.y);
-
-  return mix(nxy0, nxy1, f.z);
-}
-
-float fbm3(vec3 p) {
-  float value = 0.0;
-  float amp = 0.5;
-  for (int i = 0; i < 3; i++) {
-    value += amp * valueNoise3D(p);
-    p = p * 2.04 + vec3(17.1, 9.3, 13.7);
-    amp *= 0.5;
-  }
-  return value;
-}
-
-vec2 voronoiCrack3D(vec3 p) {
-  vec3 n = floor(p);
-  vec3 f = fract(p);
-
-  float d1 = 8.0;
-  float d2 = 8.0;
-  float cellId = 0.0;
-
-  for (int k = -1; k <= 1; k++) {
-    for (int j = -1; j <= 1; j++) {
-      for (int i = -1; i <= 1; i++) {
-        vec3 g = vec3(float(i), float(j), float(k));
-        vec3 o = hash33(n + g);
-        vec3 r = g + o - f;
-        float d = dot(r, r);
-        if (d < d1) {
-          d2 = d1;
-          d1 = d;
-          cellId = o.x;
-        } else if (d < d2) {
-          d2 = d;
-        }
-      }
-    }
-  }
-  float edge = sqrt(d2) - sqrt(d1);
-  return vec2(edge, cellId);
-}
-
-// 模拟暗房内多条程序化柔光灯箱与光带的环境反射采样
-vec3 sampleDarkroomEnv(vec3 dir) {
-  vec3 d = normalize(dir);
-  vec3 col = vec3(0.015, 0.024, 0.048);
-
-  // 顶置冷白柔光条
-  float topStrip = smoothstep(0.62, 0.96, d.y) * smoothstep(0.55, 0.06, abs(d.z));
-  col += vec3(1.15, 1.32, 1.55) * topStrip * 1.45;
-
-  // 左侧电青光柱
-  float leftCyan = smoothstep(0.56, 0.94, -d.x) * smoothstep(0.75, 0.1, abs(d.z + 0.15));
-  col += vec3(0.24, 1.35, 1.24) * leftCyan * 1.35;
-
-  // 右侧电蓝/洋红双光带
-  float rightBlue = smoothstep(0.55, 0.93, d.x) * smoothstep(0.45, 0.04, abs(d.y - 0.25));
-  float rightMagenta = smoothstep(0.52, 0.92, d.x) * smoothstep(0.42, 0.05, abs(d.y + 0.28));
-  col += vec3(0.36, 0.68, 1.55) * rightBlue * 1.25;
-  col += vec3(1.25, 0.34, 1.38) * rightMagenta * 1.05;
-
-  // 底部微弱蓝青地反光环
-  float bottomRing = smoothstep(-0.35, -0.78, d.y) * smoothstep(0.48, 0.08, abs(length(d.xz) - 0.62));
-  col += vec3(0.22, 0.58, 1.15) * bottomRing * 0.65;
-
-  // 细腻的高对比度暗房地平线微反射
-  float horizon = exp(-abs(d.y) * 9.0);
-  col += vec3(0.08, 0.14, 0.28) * horizon;
-
-  return col;
-}
-`;
-
-const OPTICAL_VERTEX_SHADER = /* glsl */ `
-uniform float uTime;
-uniform float uIntensity;
-uniform float uSpeed;
-uniform float uDetail;
-uniform float uReduced;
-uniform float uPulseProgress;
-uniform float uPulseStrength;
-
-varying vec3 vWorldPos;
-varying vec3 vWorldNormal;
-varying vec3 vLocalPos;
-varying vec2 vUv;
-
-void main() {
-  vUv = uv;
-  float motionScale = mix(1.0, 0.22, uReduced);
-  float freq = 2.6 + uDetail * 5.2;
-  float phase = uTime * (0.85 + uSpeed * 1.5);
-
-  float waveA = sin(position.x * freq + phase) * cos(position.y * (freq * 0.85) - phase * 0.72);
-  float waveB = sin(position.z * (freq * 1.1) + phase * 1.15);
-  float disp = (waveA * 0.65 + waveB * 0.35) * (0.018 + uIntensity * 0.036) * motionScale;
-
-  // 光场扫描波经过时的微幅曲面呼吸响应
-  float radialDist = length(position);
-  float scanRadius = uPulseProgress * 3.8;
-  float scanBand = exp(-pow((radialDist - scanRadius) * 3.8, 2.0)) * uPulseStrength;
-  disp += scanBand * 0.055 * motionScale;
-
-  vec3 displaced = position + normal * disp;
-  vLocalPos = displaced;
-
-  vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
-  vWorldPos = worldPos.xyz;
-  vWorldNormal = normalize(mat3(modelMatrix) * normal);
-
-  gl_Position = projectionMatrix * viewMatrix * worldPos;
-}
-`;
-
-const DICHROIC_FRAGMENT_SHADER = /* glsl */ `
-uniform float uTime;
-uniform float uIntensity;
-uniform float uSpeed;
-uniform float uDetail;
-uniform float uReduced;
-uniform float uPulseProgress;
-uniform float uPulseStrength;
-uniform vec3 uLightPos0;
-uniform vec3 uLightPos1;
-uniform vec3 uLightPos2;
-uniform vec3 uLightColor0;
-uniform vec3 uLightColor1;
-uniform vec3 uLightColor2;
-
-varying vec3 vWorldPos;
-varying vec3 vWorldNormal;
-varying vec3 vLocalPos;
-varying vec2 vUv;
-
-${GLSL_NOISE_HELPERS}
-
-// 基于光程差生成冰白、电青、霓虹紫与流光金的薄膜干涉光谱
-vec3 thinFilmSpectrum(float opd) {
-  vec3 phase = 6.28318 * (opd * vec3(1.0, 1.08, 1.18) + vec3(0.02, 0.30, 0.62));
-  vec3 spectral = 0.5 + 0.5 * cos(phase);
-
-  vec3 iceWhite = vec3(0.92, 0.97, 1.05);
-  vec3 electricCyan = vec3(0.22, 0.98, 0.88);
-  vec3 neonViolet = vec3(0.68, 0.40, 1.05);
-  vec3 liquidGold = vec3(1.05, 0.82, 0.44);
-
-  vec3 c1 = mix(electricCyan, neonViolet, spectral.x);
-  vec3 c2 = mix(liquidGold, iceWhite, spectral.y);
-  return mix(c1, c2, spectral.z * 0.62 + 0.18);
-}
-
-// 计算单盏动态轨道灯管的锐利微表面高光与漫射贡献
-vec3 evaluateDynamicLight(vec3 N, vec3 V, vec3 worldPos, vec3 lightPos, vec3 lightCol, float rough) {
-  vec3 toLight = lightPos - worldPos;
-  float dist = length(toLight);
-  vec3 L = toLight / max(dist, 0.001);
-  vec3 H = normalize(L + V);
-
-  float atten = 1.0 / (1.0 + 0.11 * dist * dist);
-  float ndotl = max(dot(N, L), 0.0);
-  float ndoth = max(dot(N, H), 0.0);
-
-  float specPower = mix(220.0, 48.0, rough);
-  float spec = pow(ndoth, specPower) * (1.8 - rough * 0.9);
-  float sheen = pow(ndoth, 18.0) * 0.32;
-
-  return lightCol * atten * (ndotl * 0.22 + sheen + spec * 1.45);
-}
-
-void main() {
-  float motionScale = mix(1.0, 0.25, uReduced);
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 baseN = normalize(vWorldNormal);
-
-  // 通过三维噪声梯度构建可控细腻度的微表面法线扰动
-  float microScale = 3.2 + uDetail * 8.5;
-  vec3 sampleP = vLocalPos * microScale + vec3(0.0, uTime * (0.18 + uSpeed * 0.35) * motionScale, 0.0);
-  float eps = 0.035;
-  float nC = fbm3(sampleP);
-  float nX = fbm3(sampleP + vec3(eps, 0.0, 0.0)) - nC;
-  float nY = fbm3(sampleP + vec3(0.0, eps, 0.0)) - nC;
-  float nZ = fbm3(sampleP + vec3(0.0, 0.0, eps)) - nC;
-  vec3 N = normalize(baseN + vec3(nX, nY, nZ) * (0.16 + uDetail * 0.38));
-
-  float ndotv = clamp(dot(N, V), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndotv, 3.2);
-
-  // 真实薄膜干涉光程差：受视角余弦、微表面膜厚与主光源方向共同调制
-  vec3 primaryDir = normalize(uLightPos0 - vWorldPos);
-  float lightBias = dot(N, primaryDir) * 0.32;
-  float filmThickness = 0.72 + nC * (0.45 + uDetail * 0.65) + uIntensity * 0.85;
-  float opd = filmThickness * sqrt(max(0.06, 1.0 - 0.52 * (1.0 - ndotv * ndotv)))
-    + lightBias
-    + uTime * (0.08 + uSpeed * 0.16) * motionScale;
-  vec3 iridescence = thinFilmSpectrum(opd);
-
-  // RGB 视角色散：三通道采用略微不同的折射率采样暗房环境
-  float dispSpread = 0.025 + uIntensity * 0.075;
-  vec3 refrR = refract(-V, N, 1.0 / (1.46 - dispSpread));
-  vec3 refrG = refract(-V, N, 1.0 / 1.52);
-  vec3 refrB = refract(-V, N, 1.0 / (1.58 + dispSpread));
-  vec3 reflDir = reflect(-V, N);
-
-  vec3 envRefl = sampleDarkroomEnv(reflDir);
-  vec3 envDisp = vec3(
-    sampleDarkroomEnv(mix(reflDir, refrR, 0.58)).r,
-    sampleDarkroomEnv(mix(reflDir, refrG, 0.58)).g,
-    sampleDarkroomEnv(mix(reflDir, refrB, 0.58)).b
-  );
-
-  // 组合棱镜折射色散、环境镜面反射与薄膜干涉色层
-  vec3 baseGlass = vec3(0.04, 0.07, 0.14) + envDisp * (0.58 + uIntensity * 0.45);
-  vec3 color = mix(baseGlass, envRefl * (0.78 + iridescence * 0.65), 0.35 + fresnel * 0.58);
-  color += iridescence * (0.28 + fresnel * (0.68 + uIntensity * 0.72));
-
-  // 三盏可见动态光轨光源的实时高光
-  float rough = mix(0.28, 0.08, 0.35 + uDetail * 0.65);
-  color += evaluateDynamicLight(N, V, vWorldPos, uLightPos0, uLightColor0, rough) * (0.95 + iridescence * 0.55);
-  color += evaluateDynamicLight(N, V, vWorldPos, uLightPos1, uLightColor1, rough) * 0.85;
-  color += evaluateDynamicLight(N, V, vWorldPos, uLightPos2, uLightColor2, rough * 1.15) * 0.65;
-
-  // 边缘冰白-电青光学菲涅尔辉光（适度超越 0.72 阈值触发全局 Bloom）
-  color += mix(vec3(0.45, 0.92, 1.25), iridescence * 1.25, 0.6) * pow(1.0 - ndotv, 4.6) * (0.55 + uIntensity * 0.68);
-
-  // 光场脉冲扫描波：一道锐利的虹彩光带掠过雕塑表面
-  float radial = length(vWorldPos);
-  float scanFront = uPulseProgress * 4.4;
-  float scanLine = exp(-pow((radial - scanFront) * 4.5, 2.0)) * uPulseStrength;
-  float scanTrail = exp(-pow((radial - (scanFront - 0.32)) * 2.8, 2.0)) * uPulseStrength * 0.45;
-  color += vec3(1.55, 2.15, 2.45) * scanLine + iridescence * 1.65 * scanTrail;
-
-  gl_FragColor = vec4(color, 1.0);
-}
-`;
-
-const OBSIDIAN_FRAGMENT_SHADER = /* glsl */ `
-uniform float uTime;
-uniform float uIntensity;
-uniform float uSpeed;
-uniform float uDetail;
-uniform float uReduced;
-uniform float uPulseProgress;
-uniform float uPulseStrength;
-uniform vec3 uLightPos0;
-uniform vec3 uLightPos1;
-uniform vec3 uLightPos2;
-uniform vec3 uLightColor0;
-uniform vec3 uLightColor1;
-uniform vec3 uLightColor2;
-
-varying vec3 vWorldPos;
-varying vec3 vWorldNormal;
-varying vec3 vLocalPos;
-varying vec2 vUv;
-
-${GLSL_NOISE_HELPERS}
-
-// 计算黑曜石微晶平面的锐利高光反射
-vec3 obsidianLight(vec3 N, vec3 V, vec3 worldPos, vec3 lightPos, vec3 lightCol) {
-  vec3 toLight = lightPos - worldPos;
-  float dist = length(toLight);
-  vec3 L = toLight / max(dist, 0.001);
-  vec3 H = normalize(L + V);
-  float atten = 1.0 / (1.0 + 0.10 * dist * dist);
-
-  float ndotl = max(dot(N, L), 0.0);
-  float ndoth = max(dot(N, H), 0.0);
-  float crispSpec = pow(ndoth, 180.0) * 2.1;
-  float broadSpec = pow(ndoth, 28.0) * 0.35;
-  return lightCol * atten * (ndotl * 0.12 + broadSpec + crispSpec);
-}
-
-void main() {
-  float motionScale = mix(1.0, 0.25, uReduced);
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 baseN = normalize(vWorldNormal);
-
-  // 多尺度 Voronoi 晶界与微平面法线扰动
-  float cellFreq = 2.6 + uDetail * 5.8;
-  vec3 crystalCoord = vLocalPos * cellFreq;
-  vec2 vMain = voronoiCrack3D(crystalCoord);
-  vec2 vFine = voronoiCrack3D(crystalCoord * 2.05 + vec3(4.2, -2.7, 3.1));
-
-  // 用微晶格梯度模拟碳黑黑曜石的断口微平面法线
-  float eps = 0.04;
-  float gx = voronoiCrack3D(crystalCoord + vec3(eps, 0.0, 0.0)).x - vMain.x;
-  float gy = voronoiCrack3D(crystalCoord + vec3(0.0, eps, 0.0)).x - vMain.x;
-  float gz = voronoiCrack3D(crystalCoord + vec3(0.0, 0.0, eps)).x - vMain.x;
-  vec3 facetN = normalize(baseN + vec3(gx, gy, gz) * (0.65 + uDetail * 1.15));
-
-  float ndotv = clamp(dot(facetN, V), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndotv, 3.6);
-
-  // 深邃碳黑微晶黑曜石基底
-  vec3 envRefl = sampleDarkroomEnv(reflect(-V, facetN));
-  vec3 carbonBase = vec3(0.012, 0.016, 0.026) + envRefl * (0.14 + fresnel * 0.56);
-
-  // 叠加动态灯管在微晶切面上的冷锐反射
-  carbonBase += obsidianLight(facetN, V, vWorldPos, uLightPos0, uLightColor0) * 0.95;
-  carbonBase += obsidianLight(facetN, V, vWorldPos, uLightPos1, uLightColor1) * 0.85;
-  carbonBase += obsidianLight(facetN, V, vWorldPos, uLightPos2, uLightColor2) * 0.55;
-
-  // 地下等离子能量裂隙（青色主脉 + 紫色次脉），随强度、细节与主灯管距离涌动
-  float flowTime = uTime * (0.9 + uSpeed * 1.9) * motionScale;
-  float pulseWave = 0.55 + 0.45 * sin(flowTime * 1.6 + vMain.y * 6.28318 + vLocalPos.y * 2.4);
-  float secondaryPulse = 0.5 + 0.5 * cos(flowTime * 2.1 - vLocalPos.x * 3.1 + vFine.y * 6.28318);
-
-  float crackWidth = 0.045 + uIntensity * 0.075;
-  float mainFissure = 1.0 - smoothstep(0.008, crackWidth, vMain.x);
-  float fineFissure = (1.0 - smoothstep(0.005, crackWidth * 0.72, vFine.x)) * (0.28 + uDetail * 0.72);
-
-  // 主导光管靠近的裂隙区域获得额外能量激发
-  float lightProximity = exp(-length(uLightPos0 - vWorldPos) * 0.38);
-
-  // 光场脉冲扫描时裂隙瞬时过载
-  float radial = length(vWorldPos);
-  float scanFront = uPulseProgress * 4.4;
-  float scanLine = exp(-pow((radial - scanFront) * 4.2, 2.0)) * uPulseStrength;
-
-  float energyLevel = (0.35 + uIntensity * 1.45) * (0.72 + lightProximity * 0.95 + scanLine * 2.2);
-
-  vec3 cyanPlasma = vec3(0.18, 1.55, 1.48);
-  vec3 violetPlasma = vec3(1.12, 0.36, 1.68);
-  vec3 hotCore = vec3(1.65, 2.15, 2.45);
-
-  vec3 fissureColor =
-    mix(cyanPlasma, violetPlasma, secondaryPulse * 0.65) * mainFissure * pulseWave * energyLevel
-    + mix(violetPlasma, cyanPlasma, pulseWave * 0.5) * fineFissure * energyLevel * 0.72
-    + hotCore * pow(mainFissure, 3.0) * (0.45 + uIntensity * 0.9 + scanLine * 1.8);
-
-  // 极轻微的冷蓝微晶边缘高光
-  vec3 rimGlow = mix(vec3(0.22, 0.72, 1.15), vec3(0.75, 0.35, 1.25), secondaryPulse) * pow(1.0 - ndotv, 5.0) * (0.32 + uIntensity * 0.45);
-
-  vec3 finalColor = carbonBase + fissureColor + rimGlow + vec3(0.95, 1.85, 2.25) * scanLine * 0.9;
-  gl_FragColor = vec4(finalColor, 1.0);
-}
-`;
-
-const SCAN_SHELL_VERTEX_SHADER = /* glsl */ `
-varying vec3 vNormalDir;
-varying vec3 vViewDir;
-varying vec3 vLocalPos;
-
-void main() {
-  vLocalPos = position;
-  vec4 worldPos = modelMatrix * vec4(position, 1.0);
-  vNormalDir = normalize(mat3(modelMatrix) * normal);
-  vViewDir = normalize(cameraPosition - worldPos.xyz);
-  gl_Position = projectionMatrix * viewMatrix * worldPos;
-}
-`;
-
-const SCAN_SHELL_FRAGMENT_SHADER = /* glsl */ `
-uniform float uProgress;
-uniform float uStrength;
-uniform vec3 uColorA;
-uniform vec3 uColorB;
-
-varying vec3 vNormalDir;
-varying vec3 vViewDir;
-varying vec3 vLocalPos;
-
-void main() {
-  float ndotv = abs(dot(normalize(vNormalDir), normalize(vViewDir)));
-  float rim = pow(1.0 - ndotv, 2.2);
-  float equator = exp(-abs(vLocalPos.y) * 5.2);
-  float lattice = 0.72 + 0.28 * sin(vLocalPos.y * 28.0 - uProgress * 18.0);
-
-  float alpha = (rim * 0.78 + equator * 0.55) * lattice * uStrength;
-  vec3 col = mix(uColorA, uColorB, rim) * (1.55 + equator * 0.95);
-  gl_FragColor = vec4(col, alpha);
-}
-`;
 
 /**
- * 创建 05 材质实验室共用的光学着色器 Uniform 容器。
+ * 创建三套材质共享的实时光学与动态灯位 Uniforms。
  */
-export function createOpticalUniforms(): OpticalUniforms {
+export function createOpticalUniforms(): OpticalUniformMap {
   return {
     uTime: { value: 0 },
     uIntensity: { value: 0.6 },
-    uSpeed: { value: 0.52 },
     uDetail: { value: 0.65 },
-    uReduced: { value: 0 },
     uPulseProgress: { value: 1 },
     uPulseStrength: { value: 0 },
-    uLightPos0: { value: new Vector3(2.8, 1.4, 2.6) },
-    uLightPos1: { value: new Vector3(-2.6, -0.9, 2.0) },
-    uLightPos2: { value: new Vector3(0.4, 2.9, -1.8) },
-    uLightColor0: { value: new Color("#7ef9ff") },
-    uLightColor1: { value: new Color("#7a9bff") },
-    uLightColor2: { value: new Color("#f078ff") },
+    uLightPos0: { value: new Vector3(2.8, 1.4, 2.4) },
+    uLightPos1: { value: new Vector3(-2.6, -1.1, 2.2) },
   };
 }
 
 /**
- * 创建模式 0「二向色棱镜」自定义薄膜干涉与色散光学着色器材质。
+ * 模式 0「二向色棱镜」：真实物理薄膜干涉（Thin-Film Spectral Interference）光学晶体着色器。
+ * 在深邃透明晶核之上呈现珍珠白 → 香槟金 → 冰川青 → 皇家紫罗兰的丝滑掠射光谱色散。
  */
-export function createDichroicMaterial(uniforms: OpticalUniforms): ShaderMaterial {
+export function createDichroicCrystalMaterial(uniforms: OpticalUniformMap): ShaderMaterial {
   return new ShaderMaterial({
     uniforms,
-    vertexShader: OPTICAL_VERTEX_SHADER,
-    fragmentShader: DICHROIC_FRAGMENT_SHADER,
-    toneMapped: false,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uDetail;
+
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      varying float vRelief;
+
+      // 丝滑有机液态雕刻微曲面（精致低频涟漪，杜绝凹凸疙瘩感）
+      float evalRelief(vec3 p, float t, float detail) {
+        float freq = 2.0 + detail * 1.9;
+        float w1 = sin(p.x * freq + t * 0.55) * cos(p.y * freq - t * 0.42);
+        float w2 = sin((p.y + p.z) * (freq * 1.25) + t * 0.68) * 0.48;
+        float w3 = cos(length(p.xz) * (2.6 + detail * 1.8) - t * 0.8) * 0.34;
+        return (w1 + w2 + w3) * (0.026 + detail * 0.036);
+      }
+
+      void main() {
+        float eps = 0.025;
+        float amp = 0.55 + uIntensity * 0.65;
+        float r0 = evalRelief(position, uTime, uDetail) * amp;
+        vec3 p0 = position + normal * r0;
+
+        // 构造正交切空间有限差分法线，保证液态刻面反射丝滑无棱角瑕疵
+        vec3 up = abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 T = normalize(cross(up, normal));
+        vec3 B = normalize(cross(normal, T));
+        vec3 pT = position + T * eps + normal * (evalRelief(position + T * eps, uTime, uDetail) * amp);
+        vec3 pB = position + B * eps + normal * (evalRelief(position + B * eps, uTime, uDetail) * amp);
+        vec3 displacedNormal = normalize(cross(pT - p0, pB - p0));
+        if (dot(displacedNormal, normal) < 0.0) displacedNormal = -displacedNormal;
+
+        vRelief = r0;
+        vec4 wp = modelMatrix * vec4(p0, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalWorld = normalize(mat3(modelMatrix) * displacedNormal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uDetail;
+      uniform float uPulseProgress;
+      uniform float uPulseStrength;
+      uniform vec3 uLightPos0;
+      uniform vec3 uLightPos1;
+
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      varying float vRelief;
+
+      // 物理薄膜干涉光谱映射（模拟 420nm~740nm 光学镀膜随入射角连续色散）
+      vec3 thinFilmPalette(float phase) {
+        vec3 a = vec3(0.62, 0.66, 0.78);
+        vec3 b = vec3(0.36, 0.34, 0.34);
+        vec3 c = vec3(1.0, 1.0, 1.0);
+        vec3 d = vec3(0.08, 0.24, 0.44);
+        return clamp(a + b * cos(6.2831853 * (c * phase + d)), 0.0, 1.0);
+      }
+
+      void main() {
+        vec3 N = normalize(vNormalWorld);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 R = reflect(-V, N);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 3.2);
+
+        // 程序化高对比摄影棚柔光箱反射
+        float topBox = smoothstep(0.52, 0.88, R.y) * smoothstep(-0.85, 0.85, R.x);
+        float sideBlade = smoothstep(0.76, 0.96, dot(R, normalize(vec3(0.82, 0.24, 0.48))));
+        float backRim = smoothstep(0.72, 0.95, dot(R, normalize(vec3(-0.78, -0.22, -0.55))));
+
+        // 实时交互双光轨高光
+        vec3 L0 = normalize(uLightPos0 - vWorldPos);
+        vec3 L1 = normalize(uLightPos1 - vWorldPos);
+        float spec0 = pow(max(dot(N, normalize(L0 + V)), 0.0), 84.0);
+        float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 56.0);
+
+        // 光程差驱动薄膜干涉色彩
+        float opd = (1.0 - ndotv) * (1.35 + uIntensity * 1.1) + vRelief * 4.5 + R.y * 0.28 + uTime * 0.08;
+        vec3 irid = thinFilmPalette(opd);
+
+        // 深邃内部折射基底 + 薄膜虹彩镀膜 + 锐利棚拍高光条
+        vec3 glassCore = mix(vec3(0.03, 0.045, 0.095), vec3(0.11, 0.16, 0.28), pow(ndotv, 1.6));
+        vec3 col = mix(glassCore, irid * 1.12, clamp(fresnel * (0.78 + uIntensity * 0.35), 0.0, 0.95));
+
+        col += vec3(0.95, 0.97, 1.0) * topBox * 0.92;
+        col += vec3(0.96, 0.83, 0.62) * sideBlade * 0.98;
+        col += vec3(0.62, 0.58, 1.0) * backRim * 0.55;
+        col += vec3(0.98, 0.93, 0.84) * spec0 * (1.25 + uIntensity * 0.5);
+        col += vec3(0.74, 0.88, 1.0) * spec1 * 0.85;
+
+        // 光场扫描脉冲波掠过表面
+        float scanR = uPulseProgress * 3.8;
+        float scanBand = exp(-pow((length(vWorldPos.xy) - scanR) * 5.2, 2.0)) * uPulseStrength;
+        col += mix(vec3(0.98, 0.86, 0.66), irid, 0.45) * scanBand * 1.4;
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
   });
 }
 
 /**
- * 创建模式 2「量子黑曜石」自定义微晶黑曜石与地下等离子裂隙着色器材质。
+ * 模式 1「液态水银核」：高保真程序化棚拍全景反射液态铬银着色器。
+ * 采用平滑连续渐变 HDR 棚拍反射穹顶（零矩形硬切边）与表面张力流动法线，呈现真实熔融液态水银与香槟金流动镜面。
  */
-export function createObsidianMaterial(uniforms: OpticalUniforms): ShaderMaterial {
+export function createLiquidMercuryMaterial(uniforms: OpticalUniformMap): ShaderMaterial {
   return new ShaderMaterial({
     uniforms,
-    vertexShader: OPTICAL_VERTEX_SHADER,
-    fragmentShader: OBSIDIAN_FRAGMENT_SHADER,
-    toneMapped: false,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uDetail;
+      uniform float uPulseStrength;
+
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+
+      float mercuryWave(vec3 p) {
+        float f = 1.9 + uDetail * 1.9;
+        float a = sin(p.x * f + uTime * 1.05) * cos(p.y * f - uTime * 0.85);
+        float b = sin((p.y - p.z) * (f * 1.25) + uTime * 1.3) * 0.48;
+        float c = cos(p.z * (f * 0.9) - uTime * 0.72) * 0.36;
+        return (a + b + c) * (0.028 + uIntensity * 0.052 + uPulseStrength * 0.032);
+      }
+
+      void main() {
+        float eps = 0.024;
+        vec3 upV = abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 T = normalize(cross(upV, normal));
+        vec3 B = normalize(cross(normal, T));
+        vec3 p0 = position + normal * mercuryWave(position);
+        vec3 pT = position + T * eps + normal * mercuryWave(position + T * eps);
+        vec3 pB = position + B * eps + normal * mercuryWave(position + B * eps);
+        vec3 calcN = normalize(cross(pT - p0, pB - p0));
+        if (dot(calcN, normal) < 0.0) calcN = -calcN;
+
+        vec4 wp = modelMatrix * vec4(p0, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalWorld = normalize(mat3(modelMatrix) * calcN);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uDetail;
+      uniform float uPulseProgress;
+      uniform float uPulseStrength;
+      uniform vec3 uLightPos0;
+      uniform vec3 uLightPos1;
+
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+
+      // 连续柔和的摄影棚全景反射穹顶（天顶铂白柔光、地平线暗银带、香槟金弧光与冰蓝轮廓带）
+      vec3 sampleStudioChrome(vec3 R, float t) {
+        float y = clamp(R.y, -1.0, 1.0);
+        float az = atan(R.z, R.x);
+
+        vec3 darkSlate = vec3(0.045, 0.055, 0.088);
+        vec3 midSilver = vec3(0.32, 0.37, 0.48);
+        vec3 brightPlatinum = vec3(0.94, 0.97, 1.0);
+        vec3 champagne = vec3(0.96, 0.82, 0.60);
+        vec3 coolCyan = vec3(0.55, 0.78, 1.0);
+
+        vec3 env = mix(darkSlate, midSilver, smoothstep(-0.65, 0.35, y));
+        float horizonBand = exp(-pow((y - 0.04) * 3.8, 2.0));
+        env = mix(env, brightPlatinum * 0.78, horizonBand * (0.45 + 0.35 * cos(az * 2.0 - t * 0.35)));
+
+        float zenithSoftbox = smoothstep(0.38, 0.94, y) * (0.65 + 0.35 * cos(az + 0.5));
+        env += brightPlatinum * zenithSoftbox * 0.92;
+
+        float goldRibbon = exp(-pow((y - 0.22 * sin(az - t * 0.28)) * 4.6, 2.0)) * smoothstep(-0.2, 0.9, cos(az - 0.9));
+        env += champagne * goldRibbon * 0.95;
+
+        float coolRibbon = exp(-pow((y + 0.18) * 5.2, 2.0)) * smoothstep(0.0, 0.95, cos(az + 2.2));
+        env += coolCyan * coolRibbon * 0.52;
+
+        env += champagne * smoothstep(-0.25, -0.88, y) * 0.32;
+        return env;
+      }
+
+      void main() {
+        vec3 N = normalize(vNormalWorld);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 R = reflect(-V, N);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = 0.08 + 0.92 * pow(1.0 - ndotv, 3.0);
+
+        vec3 envCol = sampleStudioChrome(R, uTime);
+
+        vec3 L0 = normalize(uLightPos0 - vWorldPos);
+        vec3 L1 = normalize(uLightPos1 - vWorldPos);
+        float spec0 = pow(max(dot(N, normalize(L0 + V)), 0.0), 48.0 + uDetail * 36.0);
+        float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 28.0 + uDetail * 24.0);
+
+        vec3 rimTint = mix(vec3(0.84, 0.92, 1.0), vec3(0.98, 0.84, 0.62), 0.5 + 0.5 * sin(R.x * 3.0 + uTime * 0.5));
+        vec3 col = envCol * (0.86 + uIntensity * 0.24);
+        col += vec3(1.0, 0.98, 0.95) * spec0 * 1.15;
+        col += vec3(0.96, 0.82, 0.6) * spec1 * 0.68;
+        col += rimTint * fresnel * (0.34 + uIntensity * 0.28);
+
+        float scanR = uPulseProgress * 3.8;
+        float scanBand = exp(-pow((length(vWorldPos.xy) - scanR) * 5.0, 2.0)) * uPulseStrength;
+        col += vec3(1.0, 0.94, 0.82) * scanBand * 0.85;
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
   });
 }
 
 /**
- * 创建模式 1「液态水银核」物理铬金材质，注入实时液态表面张力波纹与光场扫描高亮。
+ * 模式 2「量子黑曜石」：深邃镜面火山黑曜玻璃 + 金缮熔融香槟金/靛紫量子脉纹着色器。
  */
-export function createLiquidMercuryMaterial(): {
-  material: MeshPhysicalMaterial;
-  uniforms: MercuryUniforms;
-} {
-  const uniforms: MercuryUniforms = {
-    uTime: { value: 0 },
-    uIntensity: { value: 0.6 },
-    uSpeed: { value: 0.52 },
-    uDetail: { value: 0.65 },
-    uReduced: { value: 0 },
-    uPulseProgress: { value: 1 },
-    uPulseStrength: { value: 0 },
-  };
+export function createKintsugiObsidianMaterial(uniforms: OpticalUniformMap): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uDetail;
 
-  const material = new MeshPhysicalMaterial({
-    color: new Color("#eef5ff"),
-    metalness: 1.0,
-    roughness: 0.032,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
-    reflectivity: 1.0,
-    iridescence: 0.24,
-    iridescenceIOR: 1.42,
-    iridescenceThicknessRange: [140, 420],
-    envMapIntensity: 2.15,
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vLocalPos = position;
+        // 锐利火山黑曜石微切面起伏
+        float f = 3.2 + uDetail * 3.0;
+        float ridge = abs(sin(position.x * f + uTime * 0.35) * cos(position.y * f - uTime * 0.28)
+                        + sin(position.z * f * 1.15 + uTime * 0.25) * 0.55);
+        vec3 p = position + normal * (ridge * (0.03 + uIntensity * 0.055));
+
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalWorld = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uDetail;
+      uniform float uPulseProgress;
+      uniform float uPulseStrength;
+      uniform vec3 uLightPos0;
+      uniform vec3 uLightPos1;
+
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      varying vec3 vLocalPos;
+
+      float hash3(vec3 p) {
+        return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+      }
+
+      float noise3(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float n000 = hash3(i);
+        float n100 = hash3(i + vec3(1,0,0));
+        float n010 = hash3(i + vec3(0,1,0));
+        float n110 = hash3(i + vec3(1,1,0));
+        float n001 = hash3(i + vec3(0,0,1));
+        float n101 = hash3(i + vec3(1,0,1));
+        float n011 = hash3(i + vec3(0,1,1));
+        float n111 = hash3(i + vec3(1,1,1));
+        return mix(
+          mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+          mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+          f.z
+        );
+      }
+
+      void main() {
+        vec3 N = normalize(vNormalWorld);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 R = reflect(-V, N);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndotv, 3.0);
+
+        // 精细金缮裂纹（双层域扭曲噪声取零等值线）
+        vec3 qp = vLocalPos * (1.55 + uDetail * 1.15);
+        float warp = noise3(qp + vec3(uTime * 0.12, -uTime * 0.09, uTime * 0.07));
+        float seamField = abs(sin((qp.x + qp.y * 0.8 - qp.z * 0.6) * 2.4 + warp * 5.6));
+        float seamCore = smoothstep(0.055, 0.008, seamField);
+        float seamHalo = smoothstep(0.18, 0.015, seamField);
+
+        vec3 L0 = normalize(uLightPos0 - vWorldPos);
+        vec3 L1 = normalize(uLightPos1 - vWorldPos);
+        float spec0 = pow(max(dot(N, normalize(L0 + V)), 0.0), 96.0);
+        float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 64.0);
+        float studioTop = smoothstep(0.62, 0.92, R.y);
+
+        vec3 obsidian = vec3(0.016, 0.02, 0.032);
+        vec3 goldHot = vec3(1.15, 0.92, 0.62);
+        vec3 goldWarm = vec3(0.86, 0.6, 0.28);
+        vec3 violetRim = vec3(0.54, 0.48, 1.0);
+
+        vec3 col = obsidian;
+        col += vec3(0.88, 0.93, 1.0) * studioTop * 0.55;
+        col += vec3(0.95, 0.92, 0.86) * spec0 * 1.35;
+        col += vec3(0.72, 0.78, 1.0) * spec1 * 0.72;
+        col += mix(violetRim, goldWarm, 0.45) * fresnel * 0.62;
+
+        // 熔金金缮光脉
+        float pulseGlow = 0.72 + 0.28 * sin(uTime * 1.8 + warp * 6.0);
+        col += goldWarm * seamHalo * (0.28 + uIntensity * 0.42);
+        col += goldHot * seamCore * (0.95 + uIntensity * 0.85) * pulseGlow;
+
+        float scanR = uPulseProgress * 3.8;
+        float scanBand = exp(-pow((length(vWorldPos.xy) - scanR) * 5.0, 2.0)) * uPulseStrength;
+        col += goldHot * scanBand * (0.65 + seamHalo * 1.2);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
   });
-
-  material.customProgramCacheKey = () => "nexus-liquid-mercury-v1";
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime;
-    shader.uniforms.uIntensity = uniforms.uIntensity;
-    shader.uniforms.uSpeed = uniforms.uSpeed;
-    shader.uniforms.uDetail = uniforms.uDetail;
-    shader.uniforms.uReduced = uniforms.uReduced;
-    shader.uniforms.uPulseProgress = uniforms.uPulseProgress;
-    shader.uniforms.uPulseStrength = uniforms.uPulseStrength;
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        /* glsl */ `
-        #include <common>
-        uniform float uTime;
-        uniform float uIntensity;
-        uniform float uSpeed;
-        uniform float uDetail;
-        uniform float uReduced;
-        uniform float uPulseProgress;
-        uniform float uPulseStrength;
-        varying vec3 vMercuryWorldPos;
-        `,
-      )
-      .replace(
-        "#include <beginnormal_vertex>",
-        /* glsl */ `
-        #include <beginnormal_vertex>
-        float mScale = mix(1.0, 0.2, uReduced);
-        float mFreq = 3.0 + uDetail * 6.5;
-        float mPhase = uTime * (1.1 + uSpeed * 2.1);
-        float mAmp = (0.014 + uIntensity * 0.032) * mScale;
-
-        float dX = cos(position.x * mFreq + mPhase) * mFreq * mAmp * 1.65;
-        float dY = -sin(position.y * (mFreq * 0.9) - mPhase * 0.85) * mFreq * mAmp * 1.65;
-        float dZ = cos(position.z * (mFreq * 1.08) + mPhase * 1.12) * mFreq * mAmp * 1.65;
-        objectNormal = normalize(objectNormal + vec3(dX, dY, dZ));
-        `,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        /* glsl */ `
-        #include <begin_vertex>
-        float mWave = sin(position.x * mFreq + mPhase) * cos(position.y * (mFreq * 0.9) - mPhase * 0.85)
-          + 0.45 * sin(position.z * (mFreq * 1.08) + mPhase * 1.12);
-        float mScanR = uPulseProgress * 3.8;
-        float mScanBand = exp(-pow((length(position) - mScanR) * 3.8, 2.0)) * uPulseStrength;
-        transformed += normalize(normal) * (mWave * mAmp + mScanBand * 0.05 * mScale);
-        `,
-      )
-      .replace(
-        "#include <worldpos_vertex>",
-        /* glsl */ `
-        #include <worldpos_vertex>
-        vMercuryWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        `,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        /* glsl */ `
-        #include <common>
-        uniform float uPulseProgress;
-        uniform float uPulseStrength;
-        varying vec3 vMercuryWorldPos;
-        `,
-      )
-      .replace(
-        "#include <emissivemap_fragment>",
-        /* glsl */ `
-        #include <emissivemap_fragment>
-        float mRadial = length(vMercuryWorldPos);
-        float mFront = uPulseProgress * 4.4;
-        float mLine = exp(-pow((mRadial - mFront) * 4.6, 2.0)) * uPulseStrength;
-        totalEmissiveRadiance += vec3(0.85, 1.85, 2.35) * mLine;
-        `,
-      );
-  };
-
-  return { material, uniforms };
 }
 
 /**
- * 创建光场脉冲扫描时的扩张球面光学扫描壳着色器材质。
+ * 光场脉冲扫描球面极薄光学涟漪着色器。
  */
-export function createScanShellMaterial(): {
+export function createOpticalRippleMaterial(): {
   material: ShaderMaterial;
-  uniforms: ScanShellUniforms;
+  uniforms: {
+    uStrength: { value: number };
+    uColor: { value: Color };
+  };
 } {
-  const uniforms: ScanShellUniforms = {
-    uProgress: { value: 0 },
+  const uniforms = {
     uStrength: { value: 0 },
-    uColorA: { value: new Color("#4ef8e8") },
-    uColorB: { value: new Color("#9f78ff") },
+    uColor: { value: new Color("#e8c48e") },
   };
 
   const material = new ShaderMaterial({
-    uniforms,
-    vertexShader: SCAN_SHELL_VERTEX_SHADER,
-    fragmentShader: SCAN_SHELL_FRAGMENT_SHADER,
     transparent: true,
     depthWrite: false,
-    side: DoubleSide,
     blending: AdditiveBlending,
-    toneMapped: false,
+    side: DoubleSide,
+    uniforms,
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalWorld;
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalWorld = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uStrength;
+      uniform vec3 uColor;
+      varying vec3 vNormalWorld;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec3 N = normalize(vNormalWorld);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float rim = pow(1.0 - abs(dot(N, V)), 3.6);
+        gl_FragColor = vec4(uColor * 1.5, rim * uStrength * 0.65);
+      }
+    `,
   });
 
   return { material, uniforms };
