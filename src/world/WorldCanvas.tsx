@@ -62,7 +62,12 @@ export default function WorldCanvas() {
           prepareRenderer(gl);
           setCanvasEl(gl.domElement);
           setReady(true);
-          dismissBoot();
+          // 等待两个真实渲染帧，确保三维奇点核心与棚拍 IBL 已完成首次绘制再无缝揭幕
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              dismissBoot();
+            });
+          });
         }}
       >
         <color attach="background" args={["#04060b"]} />

@@ -1945,6 +1945,50 @@ kbd {
 }
 
 /* =========================================================
+   首页初次加载/刷新时的错峰电影级入场编排（与 3D 奇点着陆同步）
+   ========================================================= */
+
+html[data-boot="loading"] .topbar {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+
+html[data-boot="loading"] .hero-editorial {
+  opacity: 0;
+  transform: translateY(20px);
+  filter: blur(6px);
+}
+
+html[data-boot="loading"] .orbital-rail {
+  opacity: 0;
+  transform: translate(16px, -50%);
+}
+
+html[data-boot="loading"] .hero-scroll-hint {
+  opacity: 0;
+  transform: translate(-50%, 10px);
+}
+
+html[data-boot="ready"] .topbar {
+  transition: opacity 0.62s cubic-bezier(0.16, 1, 0.3, 1) 0.08s, transform 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.08s;
+}
+
+html[data-boot="ready"] .hero-editorial {
+  transition:
+    opacity 0.74s cubic-bezier(0.16, 1, 0.3, 1) 0.14s,
+    transform 0.84s cubic-bezier(0.16, 1, 0.3, 1) 0.14s,
+    filter 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.14s;
+}
+
+html[data-boot="ready"] .orbital-rail {
+  transition: opacity 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.22s, transform 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.22s;
+}
+
+html[data-boot="ready"] .hero-scroll-hint {
+  transition: opacity 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.3s, transform 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.3s;
+}
+
+/* =========================================================
    与 WebGL 三维穿梭融合的轻量光学航标与 HUD 景深渐隐
    ========================================================= */
 

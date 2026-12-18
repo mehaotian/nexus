@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hans">
+<html lang="zh-Hans" data-boot="loading">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -25,228 +25,114 @@
         color: #eef3fa;
       }
 
+      /* 与 WebGL 主画布严格同底色的黑曜光学孔径，首帧渲染后直接扩张融散进入三维奇点核心 */
       #boot {
         position: fixed;
         inset: 0;
         z-index: 40;
+        display: grid;
+        place-items: center;
         overflow: hidden;
-        background: #04060b;
+        background: radial-gradient(circle at 50% 50%, #090d18 0%, #04060b 62%);
         color: #eef3fa;
         font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-        transform: scale(1);
-        filter: blur(0px);
         opacity: 1;
         visibility: visible;
-        transition:
-          opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1),
-          transform 0.9s cubic-bezier(0.22, 1, 0.36, 1),
-          filter 0.85s cubic-bezier(0.22, 1, 0.36, 1),
-          visibility 0.9s;
-        will-change: opacity, transform, filter;
+        transition: opacity 0.68s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.72s;
+        will-change: opacity;
       }
 
       #boot.is-done {
         opacity: 0;
-        transform: scale(1.06);
-        filter: blur(14px);
         visibility: hidden;
         pointer-events: none;
       }
 
-      #boot-canvas {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        display: block;
-      }
-
-      .boot-scanlines {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        background:
-          radial-gradient(ellipse at center, transparent 44%, rgba(4, 6, 11, 0.78) 100%);
-      }
-
-      .boot-hud {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        padding: clamp(24px, 3.6vw, 44px);
+      .boot-aperture {
+        position: relative;
+        width: 156px;
+        height: 156px;
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        grid-template-rows: auto 1fr auto;
-        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        place-items: center;
+        transition: transform 0.76s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.56s ease;
+        will-change: transform, opacity;
       }
 
-      .boot-tl {
-        grid-column: 1;
-        grid-row: 1;
-        justify-self: start;
-        display: grid;
-        gap: 16px;
-        max-width: min(360px, 84vw);
+      #boot.is-done .boot-aperture {
+        transform: scale(1.95);
+        opacity: 0;
       }
 
-      .boot-os-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        width: fit-content;
-        padding: 4px 0;
-        font-size: 11px;
-        letter-spacing: 0.28em;
-        color: #eef3fa;
+      .boot-aura {
+        position: absolute;
+        inset: 14px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle at 50% 50%,
+          rgba(232, 196, 142, 0.22) 0%,
+          rgba(123, 120, 255, 0.09) 48%,
+          transparent 74%
+        );
+        animation: boot-breathe 2.6s ease-in-out infinite;
       }
 
-      .boot-os-dot {
+      .boot-ring {
+        position: absolute;
+        border-radius: 50%;
+        border: 1px solid transparent;
+      }
+
+      .boot-ring-outer {
+        inset: 0;
+        border-top-color: rgba(232, 196, 142, 0.85);
+        border-right-color: rgba(232, 196, 142, 0.22);
+        animation: boot-spin 3.2s linear infinite;
+      }
+
+      .boot-ring-inner {
+        inset: 22px;
+        border-bottom-color: rgba(238, 243, 250, 0.65);
+        border-left-color: rgba(123, 120, 255, 0.34);
+        animation: boot-spin-rev 2.3s linear infinite;
+      }
+
+      .boot-core-dot {
         width: 6px;
         height: 6px;
         border-radius: 50%;
-        background: #e8c48e;
-        box-shadow: 0 0 12px rgba(232, 196, 142, 0.9);
-        animation: boot-blink 2s ease-in-out infinite;
+        background: #f5dfb8;
+        box-shadow: 0 0 18px rgba(232, 196, 142, 0.95), 0 0 40px rgba(232, 196, 142, 0.38);
       }
 
-      .boot-checks {
-        list-style: none;
-        margin: 0;
-        padding: 6px 0 6px 14px;
+      .boot-footer {
+        position: fixed;
+        left: 50%;
+        bottom: clamp(28px, 5vh, 48px);
+        transform: translateX(-50%);
+        width: min(220px, 68vw);
         display: grid;
-        gap: 7px;
-        border-left: 1px solid rgba(238, 243, 250, 0.14);
+        gap: 9px;
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        transition: opacity 0.42s ease, transform 0.52s cubic-bezier(0.16, 1, 0.3, 1);
       }
 
-      .boot-check {
+      #boot.is-done .boot-footer {
+        opacity: 0;
+        transform: translate(-50%, 10px);
+      }
+
+      .boot-meta {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 20px;
-        font-size: 11px;
-        letter-spacing: 0.1em;
-        color: rgba(139, 149, 168, 0.62);
-        transition: color 0.3s ease;
-      }
-
-      .boot-check-name {
-        font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .boot-check-idx {
-        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
         font-size: 10px;
-        color: rgba(139, 149, 168, 0.56);
-      }
-
-      .boot-check-state {
-        font-size: 10px;
-        letter-spacing: 0.14em;
-        color: rgba(139, 149, 168, 0.58);
-      }
-
-      .boot-check.is-ready {
-        color: #eef3fa;
-      }
-
-      .boot-check.is-ready .boot-check-idx {
-        color: #e8c48e;
-      }
-
-      .boot-check.is-ready .boot-check-state {
-        color: #e8c48e;
-        text-shadow: 0 0 12px rgba(232, 196, 142, 0.55);
-      }
-
-      .boot-tr {
-        grid-column: 2;
-        grid-row: 1;
-        justify-self: end;
-        align-self: start;
-        text-align: right;
-        display: grid;
-        gap: 5px;
-        font-size: 10px;
-        letter-spacing: 0.2em;
-        color: rgba(139, 149, 168, 0.72);
-      }
-
-      .boot-tr strong {
-        font-weight: 500;
-        color: #e8c48e;
-      }
-
-      .boot-bl {
-        grid-column: 1;
-        grid-row: 3;
-        align-self: end;
-        justify-self: start;
-        display: grid;
-        gap: 8px;
-      }
-
-      .boot-kicker {
-        margin: 0;
-        font-size: 10px;
-        letter-spacing: 0.26em;
-        color: #e8c48e;
-      }
-
-      .boot-slogan {
-        margin: 0;
-        font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-        font-size: clamp(20px, 2.6vw, 32px);
-        font-weight: 300;
-        letter-spacing: 0.14em;
-        color: #eef3fa;
-        text-shadow: 0 6px 28px rgba(4, 6, 11, 0.65);
-      }
-
-      .boot-coords {
-        margin: 0;
-        font-size: 11px;
-        letter-spacing: 0.16em;
-        color: rgba(139, 149, 168, 0.74);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .boot-br {
-        grid-column: 2;
-        grid-row: 3;
-        align-self: end;
-        justify-self: end;
-        width: min(340px, 46vw);
-        display: grid;
-        justify-items: end;
-        gap: 12px;
-      }
-
-      .boot-num-wrap {
-        display: flex;
-        align-items: baseline;
-        gap: 6px;
-        line-height: 0.86;
+        letter-spacing: 0.24em;
+        color: rgba(238, 243, 250, 0.68);
       }
 
       #boot-num {
-        font-size: clamp(64px, 9.6vw, 122px);
-        font-weight: 200;
-        letter-spacing: -0.05em;
-        font-variant-numeric: tabular-nums;
-        color: transparent;
-        -webkit-text-stroke: 1px rgba(238, 243, 250, 0.88);
-        text-shadow:
-          0 0 28px rgba(232, 196, 142, 0.36),
-          0 0 56px rgba(123, 120, 255, 0.22);
-      }
-
-      .boot-unit {
-        font-size: clamp(14px, 1.8vw, 20px);
         color: #e8c48e;
-        letter-spacing: 0.12em;
+        font-variant-numeric: tabular-nums;
       }
 
       .boot-meter {
@@ -254,553 +140,121 @@
         width: 100%;
         height: 1px;
         background: rgba(238, 243, 250, 0.14);
-        overflow: visible;
+        overflow: hidden;
       }
 
       #boot-bar {
         display: block;
-        position: relative;
         width: 100%;
         height: 100%;
-        background: linear-gradient(90deg, #7b78ff 0%, #e8c48e 74%, #eef3fa 100%);
-        transform: scaleX(0);
         transform-origin: left center;
-        box-shadow: 0 0 14px rgba(232, 196, 142, 0.75);
-      }
-
-      #boot-bar::after {
-        content: "";
-        position: absolute;
-        right: -2px;
-        top: 50%;
-        width: 5px;
-        height: 5px;
-        transform: translateY(-50%);
-        border-radius: 50%;
-        background: #eef3fa;
-        box-shadow: 0 0 10px #e8c48e, 0 0 20px rgba(232, 196, 142, 0.8);
-      }
-
-      .boot-status-row {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        font-size: 11px;
-        letter-spacing: 0.16em;
-        color: rgba(139, 149, 168, 0.8);
+        transform: scaleX(0.08);
+        background: linear-gradient(90deg, rgba(123, 120, 255, 0.55), #e8c48e, #f7e4c3);
+        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       #boot-status {
+        text-align: center;
         font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-        color: #e8c48e;
+        font-size: 11px;
         letter-spacing: 0.14em;
+        color: rgba(154, 165, 184, 0.72);
       }
 
-      @keyframes boot-blink {
-        50% { opacity: 0.35; }
+      @keyframes boot-spin {
+        to { transform: rotate(360deg); }
       }
 
-      @media (max-width: 720px) {
-        .boot-hud {
-          grid-template-columns: 1fr;
-          grid-template-rows: auto 1fr auto auto;
-          gap: 12px;
-        }
-        .boot-tr { display: none; }
-        .boot-bl {
-          grid-column: 1;
-          grid-row: 3;
-          align-self: end;
-        }
-        .boot-br {
-          grid-column: 1;
-          grid-row: 4;
-          width: 100%;
-          justify-items: start;
-        }
-        #boot-num {
-          font-size: clamp(54px, 16vw, 84px);
-        }
-        .boot-checks {
-          padding: 6px 0 6px 10px;
-          gap: 5px;
-        }
+      @keyframes boot-spin-rev {
+        to { transform: rotate(-360deg); }
+      }
+
+      @keyframes boot-breathe {
+        0%, 100% { transform: scale(0.94); opacity: 0.78; }
+        50% { transform: scale(1.08); opacity: 1; }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #boot {
-          transition: opacity 0.35s ease, visibility 0.35s;
-        }
-        #boot.is-done {
-          transform: none;
-          filter: none;
-        }
-        .boot-os-dot {
+        .boot-aura,
+        .boot-ring-outer,
+        .boot-ring-inner {
           animation: none;
+        }
+        #boot,
+        #boot.is-done .boot-aperture,
+        #boot.is-done .boot-footer {
+          transition: opacity 0.25s ease, visibility 0.25s;
+          transform: none;
         }
       }
     </style>
   </head>
   <body>
     <div id="boot" role="status" aria-live="polite">
-      <canvas id="boot-canvas" aria-hidden="true"></canvas>
-      <div class="boot-scanlines" aria-hidden="true"></div>
+      <div class="boot-aperture" aria-hidden="true">
+        <span class="boot-aura"></span>
+        <span class="boot-ring boot-ring-outer"></span>
+        <span class="boot-ring boot-ring-inner"></span>
+        <span class="boot-core-dot"></span>
+      </div>
 
-      <div class="boot-hud">
-        <div class="boot-tl">
-          <div class="boot-os-badge">
-            <span class="boot-os-dot" aria-hidden="true"></span>
-            <span>NEXUS // ORBITAL ATELIER</span>
-          </div>
-          <ul class="boot-checks" aria-label="子系统自检">
-            <li class="boot-check" data-boot-check="0">
-              <span class="boot-check-name"><span class="boot-check-idx">01</span> 量子渲染核心</span>
-              <span class="boot-check-state">校准</span>
-            </li>
-            <li class="boot-check" data-boot-check="1">
-              <span class="boot-check-name"><span class="boot-check-idx">02</span> 空间引力总线</span>
-              <span class="boot-check-state">待命</span>
-            </li>
-            <li class="boot-check" data-boot-check="2">
-              <span class="boot-check-name"><span class="boot-check-idx">03</span> 实时声光管线</span>
-              <span class="boot-check-state">待命</span>
-            </li>
-            <li class="boot-check" data-boot-check="3">
-              <span class="boot-check-name"><span class="boot-check-idx">04</span> 六大实验舱矩阵</span>
-              <span class="boot-check-state">待命</span>
-            </li>
-          </ul>
+      <div class="boot-footer">
+        <div class="boot-meta">
+          <span>NEXUS</span>
+          <span id="boot-num">08%</span>
         </div>
-
-        <div class="boot-tr" aria-hidden="true">
-          <strong>ORBITAL SINGULARITY</strong>
-          <span id="boot-warp-vel">VEL 1.00 c</span>
-          <span>SYNC · 60HZ</span>
-        </div>
-
-        <div class="boot-bl">
-          <p class="boot-kicker">01 / ORBITAL CALIBRATION</p>
-          <h1 class="boot-slogan">正在校准数字宇宙</h1>
-          <p class="boot-coords" id="boot-coords">RA 14h 29m · DEC -62° 40′ · Z-AXIS 000.0</p>
-        </div>
-
-        <div class="boot-br">
-          <div class="boot-num-wrap">
-            <span id="boot-num">00</span>
-            <span class="boot-unit">%</span>
-          </div>
-          <div class="boot-meter"><i id="boot-bar"></i></div>
-          <div class="boot-status-row">
-            <span>TELEMETRY</span>
-            <span id="boot-status">建立连接</span>
-          </div>
-        </div>
+        <div class="boot-meter"><i id="boot-bar"></i></div>
+        <div id="boot-status">唤醒空间核心</div>
       </div>
     </div>
     <div id="root"></div>
     <script>
       (function () {
         var bootEl = document.getElementById("boot");
-        var canvas = document.getElementById("boot-canvas");
-        var ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
         var numEl = document.getElementById("boot-num");
         var barEl = document.getElementById("boot-bar");
-        var statusEl = document.getElementById("boot-status");
-        var velEl = document.getElementById("boot-warp-vel");
-        var coordsEl = document.getElementById("boot-coords");
-        var checkEls = document.querySelectorAll("[data-boot-check]");
-        var thresholds = [20, 46, 72, 94];
-
-        var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        var value = 0;
+        var value = 8;
         var rafId = 0;
-        var finished = false;
-        var width = 0;
-        var height = 0;
-        var dpr = 1;
+        var started = performance.now();
 
-        function updateChecks(pct) {
-          for (var i = 0; i < checkEls.length; i++) {
-            var item = checkEls[i];
-            var ready = pct >= thresholds[i];
-            item.classList.toggle("is-ready", ready);
-            var st = item.querySelector(".boot-check-state");
-            if (st) st.textContent = ready ? "就绪" : pct >= thresholds[i] - 18 ? "同步" : "待命";
-          }
-        }
-
-        function paintHud(pct, text) {
-          var shown = Math.round(pct);
-          if (numEl) numEl.textContent = String(shown).padStart(2, "0");
+        function render(v) {
+          var shown = Math.min(100, Math.max(0, Math.round(v)));
+          if (numEl) numEl.textContent = String(shown).padStart(2, "0") + "%";
           if (barEl) barEl.style.transform = "scaleX(" + (shown / 100).toFixed(3) + ")";
-          if (statusEl && text) statusEl.textContent = text;
-          updateChecks(shown);
         }
 
-        var timerId = window.setInterval(function () {
-          value = Math.min(34, value + 1);
-          var text = value < 12 ? "建立星际链路" : value < 24 ? "校准空间核心" : "装载全息视界";
-          if (window.__nexusBoot) window.__nexusBoot.value = value;
-          paintHud(value, text);
-          if (value >= 34) window.clearInterval(timerId);
-        }, 42);
-
-        // 构建二十面体顶点与边
-        var phi = (1 + Math.sqrt(5)) / 2;
-        var norm = Math.hypot(1, phi);
-        var rawVerts = [
-          [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
-          [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
-          [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1]
-        ];
-        var icoVerts = [];
-        for (var v = 0; v < rawVerts.length; v++) {
-          icoVerts.push([rawVerts[v][0] / norm, rawVerts[v][1] / norm, rawVerts[v][2] / norm]);
-        }
-        var icoEdges = [];
-        for (var a = 0; a < icoVerts.length; a++) {
-          for (var b = a + 1; b < icoVerts.length; b++) {
-            var dx = icoVerts[a][0] - icoVerts[b][0];
-            var dy = icoVerts[a][1] - icoVerts[b][1];
-            var dz = icoVerts[a][2] - icoVerts[b][2];
-            if (dx * dx + dy * dy + dz * dz < 1.35) icoEdges.push([a, b]);
-          }
+        function tick() {
+          value += (82 - value) * 0.035;
+          render(value);
+          rafId = requestAnimationFrame(tick);
         }
 
-        // 内核八面体顶点与边
-        var octVerts = [
-          [0.46, 0, 0], [-0.46, 0, 0], [0, 0.46, 0],
-          [0, -0.46, 0], [0, 0, 0.46], [0, 0, -0.46]
-        ];
-        var octEdges = [
-          [0, 2], [0, 3], [0, 4], [0, 5],
-          [1, 2], [1, 3], [1, 4], [1, 5],
-          [2, 4], [4, 3], [3, 5], [5, 2]
-        ];
-
-        // 三维透视星际跃迁粒子（铂金白 × 熔融香槟金 × 深空靛紫）
-        var starCount = 300;
-        var stars = [];
-        var palette = [
-          "rgba(238,243,250,",
-          "rgba(232,196,142,",
-          "rgba(123,120,255,",
-          "rgba(176,184,210,"
-        ];
-
-        function spawnStar(initial) {
-          var angle = Math.random() * Math.PI * 2;
-          var dist = 0.08 + Math.pow(Math.random(), 0.72) * 1.35;
-          var z = initial ? 0.14 + Math.random() * 2.4 : 2.1 + Math.random() * 0.6;
-          return {
-            x: Math.cos(angle) * dist,
-            y: Math.sin(angle) * dist,
-            z: z,
-            pz: z,
-            color: palette[Math.floor(Math.random() * palette.length)],
-            width: 0.7 + Math.random() * 1.35
-          };
-        }
-
-        for (var s = 0; s < starCount; s++) stars.push(spawnStar(true));
-
-        function resize() {
-          if (!canvas || !ctx) return;
-          width = window.innerWidth || 1280;
-          height = window.innerHeight || 720;
-          dpr = Math.min(window.devicePixelRatio || 1, 2);
-          canvas.width = Math.floor(width * dpr);
-          canvas.height = Math.floor(height * dpr);
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        }
-
-        function rotatePoint(p, ax, ay, az) {
-          var x = p[0], y = p[1], z = p[2];
-          var cy = Math.cos(ay), sy = Math.sin(ay);
-          var x1 = x * cy - z * sy;
-          var z1 = x * sy + z * cy;
-          var cx = Math.cos(ax), sx = Math.sin(ax);
-          var y2 = y * cx - z1 * sx;
-          var z2 = y * sx + z1 * cx;
-          var cz = Math.cos(az), sz = Math.sin(az);
-          var x3 = x1 * cz - y2 * sz;
-          var y3 = x1 * sz + y2 * cz;
-          return [x3, y3, z2];
-        }
-
-        function project(pt, cx, cy, scale, camZ) {
-          var depth = camZ - pt[2];
-          var factor = scale / Math.max(0.4, depth);
-          return [cx + pt[0] * factor, cy + pt[1] * factor, pt[2], factor];
-        }
-
-        function drawOrbitalRing(cx, cy, radius, scale, camZ, tiltX, tiltY, spin, color, segments) {
-          ctx.beginPath();
-          var first = true;
-          var nodePos = null;
-          for (var i = 0; i <= segments; i++) {
-            var theta = (i / segments) * Math.PI * 2 + spin;
-            var pt = [Math.cos(theta) * radius, Math.sin(theta) * radius, 0];
-            var rp = rotatePoint(pt, tiltX, tiltY, 0);
-            var pr = project(rp, cx, cy, scale, camZ);
-            if (first) {
-              ctx.moveTo(pr[0], pr[1]);
-              first = false;
-            } else {
-              ctx.lineTo(pr[0], pr[1]);
-            }
-            if (i === 0) nodePos = pr;
-          }
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-
-          if (nodePos) {
-            ctx.beginPath();
-            ctx.arc(nodePos[0], nodePos[1], 3.0, 0, Math.PI * 2);
-            ctx.fillStyle = "#eef3fa";
-            ctx.fill();
-            ctx.beginPath();
-            ctx.arc(nodePos[0], nodePos[1], 8.5, 0, Math.PI * 2);
-            ctx.fillStyle = "rgba(232, 196, 142, 0.28)";
-            ctx.fill();
-          }
-        }
-
-        var lastTime = performance.now();
-        var elapsed = 0;
-
-        function renderFrame(now) {
-          if (!ctx || finished) return;
-          var dt = Math.min(0.05, (now - lastTime) / 1000);
-          lastTime = now;
-          elapsed += reduced ? 0 : dt;
-
-          var pct = window.__nexusBoot ? window.__nexusBoot.value : value;
-          var progress = Math.max(0, Math.min(1, pct / 100));
-          var cx = width * 0.5;
-          var cy = height * 0.49;
-          var minSide = Math.min(width, height);
-
-          // 深空黑曜底幕与香槟金 × 靛紫星云光晕
-          ctx.fillStyle = "#04060b";
-          ctx.fillRect(0, 0, width, height);
-
-          var nebula = ctx.createRadialGradient(cx, cy, 4, cx, cy, minSide * (0.48 + progress * 0.14));
-          nebula.addColorStop(0, "rgba(232, 196, 142, " + (0.14 + progress * 0.12).toFixed(3) + ")");
-          nebula.addColorStop(0.34, "rgba(123, 120, 255, " + (0.09 + progress * 0.08).toFixed(3) + ")");
-          nebula.addColorStop(0.68, "rgba(238, 243, 250, 0.03)");
-          nebula.addColorStop(1, "rgba(4, 6, 11, 0)");
-          ctx.fillStyle = nebula;
-          ctx.fillRect(0, 0, width, height);
-
-          // 三维星际跃迁隧道粒子
-          var warpSpeed = (0.42 + progress * progress * 2.4) * (reduced ? 0 : 1);
-          var fov = minSide * 0.85;
-          ctx.lineCap = "round";
-
-          for (var i = 0; i < stars.length; i++) {
-            var st = stars[i];
-            st.pz = st.z;
-            if (!reduced) {
-              st.z -= warpSpeed * dt * 1.45;
-              if (st.z <= 0.09) {
-                stars[i] = spawnStar(false);
-                continue;
-              }
-            }
-            var sx = cx + (st.x / st.z) * fov;
-            var sy = cy + (st.y / st.z) * fov;
-            var tailZ = reduced ? st.z + 0.08 : Math.min(2.7, st.pz + warpSpeed * 0.045);
-            var px = cx + (st.x / tailZ) * fov;
-            var py = cy + (st.y / tailZ) * fov;
-
-            if (sx < -60 || sx > width + 60 || sy < -60 || sy > height + 60) {
-              if (!reduced) stars[i] = spawnStar(false);
-              continue;
-            }
-
-            var alpha = Math.min(0.92, (1 - st.z / 2.65) * (0.58 + progress * 0.5));
-            ctx.strokeStyle = st.color + alpha.toFixed(3) + ")";
-            ctx.lineWidth = Math.max(0.55, st.width * (1.28 - st.z / 2.8));
-            ctx.beginPath();
-            ctx.moveTo(px, py);
-            ctx.lineTo(sx, sy);
-            ctx.stroke();
-          }
-
-          // 微弱光学准星刻度线
-          var crossR = minSide * 0.34;
-          ctx.strokeStyle = "rgba(238, 243, 250, 0.08)";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(cx - crossR - 16, cy);
-          ctx.lineTo(cx - crossR + 10, cy);
-          ctx.moveTo(cx + crossR - 10, cy);
-          ctx.lineTo(cx + crossR + 16, cy);
-          ctx.moveTo(cx, cy - crossR - 12);
-          ctx.lineTo(cx, cy - crossR + 8);
-          ctx.moveTo(cx, cy + crossR - 8);
-          ctx.lineTo(cx, cy + crossR + 12);
-          ctx.stroke();
-
-          // 实时三维投影多面体核心与双层斜交星轨环
-          var coreScale = minSide * (width < 680 ? 0.58 : 0.66);
-          var camZ = 4.6 - progress * 0.35;
-          var ax = elapsed * (0.48 + progress * 0.35) + 0.45;
-          var ay = elapsed * (0.72 + progress * 0.48) + 0.2;
-          var az = elapsed * 0.24;
-
-          drawOrbitalRing(
-            cx, cy, 1.56, coreScale, camZ,
-            1.12 + Math.sin(elapsed * 0.4) * 0.12,
-            0.35 + elapsed * 0.22,
-            elapsed * 0.8,
-            "rgba(232, 196, 142, 0.36)",
-            72
-          );
-          drawOrbitalRing(
-            cx, cy, 1.84, coreScale, camZ,
-            -0.88 + Math.cos(elapsed * 0.35) * 0.1,
-            -0.52 - elapsed * 0.18,
-            -elapsed * 0.58,
-            "rgba(123, 120, 255, 0.3)",
-            72
-          );
-
-          // 扫描光束平面 y 坐标
-          var scanY = Math.sin(elapsed * 2.15) * 1.15;
-
-          // 绘制内核反向旋转八面体
-          var octProj = [];
-          for (var oi = 0; oi < octVerts.length; oi++) {
-            var orot = rotatePoint(octVerts[oi], -ax * 1.2, -ay * 1.1, az);
-            octProj.push(project(orot, cx, cy, coreScale, camZ));
-          }
-          ctx.strokeStyle = "rgba(123, 120, 255, 0.46)";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          for (var oe = 0; oe < octEdges.length; oe++) {
-            var oa = octProj[octEdges[oe][0]];
-            var ob = octProj[octEdges[oe][1]];
-            ctx.moveTo(oa[0], oa[1]);
-            ctx.lineTo(ob[0], ob[1]);
-          }
-          ctx.stroke();
-
-          // 绘制外层二十面体线框与香槟金扫描高光
-          var rotated = [];
-          var projected = [];
-          for (var vi = 0; vi < icoVerts.length; vi++) {
-            var rp = rotatePoint(icoVerts[vi], ax, ay, az);
-            rotated.push(rp);
-            projected.push(project(rp, cx, cy, coreScale, camZ));
-          }
-
-          for (var ei = 0; ei < icoEdges.length; ei++) {
-            var idxA = icoEdges[ei][0];
-            var idxB = icoEdges[ei][1];
-            var pA = projected[idxA];
-            var pB = projected[idxB];
-            var depthAvg = (pA[2] + pB[2]) * 0.5;
-            var midY = (rotated[idxA][1] + rotated[idxB][1]) * 0.5;
-            var scanBoost = Math.max(0, 1 - Math.abs(midY - scanY) * 2.6);
-            var front = (depthAvg + 1.1) / 2.2;
-            var edgeAlpha = Math.max(0.14, Math.min(0.95, 0.22 + front * 0.48 + scanBoost * 0.45));
-
-            var grad = ctx.createLinearGradient(pA[0], pA[1], pB[0], pB[1]);
-            if (scanBoost > 0.35) {
-              grad.addColorStop(0, "rgba(232, 196, 142, " + edgeAlpha.toFixed(3) + ")");
-              grad.addColorStop(1, "rgba(238, 243, 250, " + edgeAlpha.toFixed(3) + ")");
-            } else {
-              grad.addColorStop(0, "rgba(232, 196, 142, " + edgeAlpha.toFixed(3) + ")");
-              grad.addColorStop(0.55, "rgba(238, 243, 250, " + (edgeAlpha * 0.72).toFixed(3) + ")");
-              grad.addColorStop(1, "rgba(123, 120, 255, " + (edgeAlpha * 0.85).toFixed(3) + ")");
-            }
-            ctx.strokeStyle = grad;
-            ctx.lineWidth = front > 0.55 ? 1.35 : 0.85;
-            ctx.beginPath();
-            ctx.moveTo(pA[0], pA[1]);
-            ctx.lineTo(pB[0], pB[1]);
-            ctx.stroke();
-          }
-
-          // 二十面体顶点光点
-          for (var ni = 0; ni < projected.length; ni++) {
-            var np = projected[ni];
-            var nFront = (np[2] + 1.1) / 2.2;
-            var nScan = Math.max(0, 1 - Math.abs(rotated[ni][1] - scanY) * 3.0);
-            var rad = 1.5 + nFront * 1.5 + nScan * 1.7;
-            ctx.beginPath();
-            ctx.arc(np[0], np[1], rad, 0, Math.PI * 2);
-            ctx.fillStyle = nScan > 0.35 ? "#eef3fa" : "rgba(232, 196, 142, " + (0.36 + nFront * 0.64).toFixed(3) + ")";
-            ctx.fill();
-          }
-
-          // 香槟金横扫光丝
-          var beamY = cy + scanY * (coreScale / camZ);
-          var beamW = minSide * 0.32;
-          var beamGrad = ctx.createLinearGradient(cx - beamW, beamY, cx + beamW, beamY);
-          beamGrad.addColorStop(0, "rgba(232, 196, 142, 0)");
-          beamGrad.addColorStop(0.5, "rgba(232, 196, 142, 0.52)");
-          beamGrad.addColorStop(1, "rgba(232, 196, 142, 0)");
-          ctx.strokeStyle = beamGrad;
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.moveTo(cx - beamW, beamY);
-          ctx.lineTo(cx + beamW, beamY);
-          ctx.stroke();
-
-          // 实时遥测读数更新
-          if (velEl) velEl.textContent = "VEL " + (1.0 + progress * 8.4).toFixed(2) + " c";
-          if (coordsEl) {
-            coordsEl.textContent =
-              "RA 14h 29m · DEC -62° 40′ · Z-AXIS " + (progress * 999.9).toFixed(1).padStart(5, "0");
-          }
-
-          if (!reduced && !finished) {
-            rafId = window.requestAnimationFrame(renderFrame);
-          }
-        }
-
-        function finishCanvas() {
-          if (finished) return;
-          finished = true;
-          window.clearInterval(timerId);
-          if (rafId) {
-            window.cancelAnimationFrame(rafId);
-            rafId = 0;
-          }
-          window.removeEventListener("resize", resize);
-        }
-
-        resize();
-        window.addEventListener("resize", resize);
-
-        if (bootEl && typeof MutationObserver !== "undefined") {
-          var observer = new MutationObserver(function () {
-            if (bootEl.classList.contains("is-done")) {
-              observer.disconnect();
-              window.setTimeout(finishCanvas, 950);
-            }
-          });
-          observer.observe(bootEl, { attributes: true, attributeFilter: ["class"] });
-        }
+        rafId = requestAnimationFrame(tick);
 
         window.__nexusBoot = {
-          value: 0,
-          started: performance.now(),
+          get value() {
+            return value;
+          },
+          set value(next) {
+            value = next;
+          },
+          started: started,
           stop: function () {
-            window.clearInterval(timerId);
+            if (rafId) {
+              cancelAnimationFrame(rafId);
+              rafId = 0;
+            }
           },
           finish: function () {
-            finishCanvas();
-          }
+            if (rafId) {
+              cancelAnimationFrame(rafId);
+              rafId = 0;
+            }
+            if (bootEl && bootEl.parentNode) {
+              bootEl.parentNode.removeChild(bootEl);
+            }
+          },
         };
-
-        renderFrame(performance.now());
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

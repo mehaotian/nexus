@@ -7,13 +7,14 @@ import { useWarpStore } from "../../core/store/useWarpStore";
  */
 export function WarpTransition() {
   const phase = useWarpStore((state) => state.phase);
+  const silentHud = useWarpStore((state) => state.silentHud);
   const code = useWarpStore((state) => state.code);
   const label = useWarpStore((state) => state.label);
   const accent = useWarpStore((state) => state.accent);
 
   useEffect(() => {
     const root = document.documentElement;
-    if (phase === "idle") {
+    if (phase === "idle" || silentHud) {
       delete root.dataset.warp;
     } else {
       root.dataset.warp = phase;
@@ -21,9 +22,9 @@ export function WarpTransition() {
     return () => {
       delete root.dataset.warp;
     };
-  }, [phase]);
+  }, [phase, silentHud]);
 
-  if (phase === "idle") return null;
+  if (phase === "idle" || silentHud) return null;
 
   const style = { "--warp-accent": accent } as CSSProperties;
 
