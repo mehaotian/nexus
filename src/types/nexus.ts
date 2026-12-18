@@ -10,7 +10,7 @@ export type QualityTier = "high" | "medium" | "low";
 
 export type MotionMode = "system" | "full" | "reduce";
 
-export type OverlayId = "none" | "labs" | "gallery" | "settings" | "help";
+export type OverlayId = "none" | "gallery" | "settings" | "help";
 
 export type CoreVariant = 0 | 1 | 2;
 

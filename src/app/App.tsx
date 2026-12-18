@@ -4,7 +4,6 @@ import { LabOverlay } from "../components/labs/LabOverlay";
 import { TopBar } from "../components/navigation/TopBar";
 import { GalleryPanel } from "../components/panels/GalleryPanel";
 import { HelpPanel } from "../components/panels/HelpPanel";
-import { LabsDrawer } from "../components/panels/LabsDrawer";
 import { SettingsPanel } from "../components/panels/SettingsPanel";
 import { Aperture } from "../components/stage/Aperture";
 import { DiscoveryIndex } from "../components/stage/DiscoveryIndex";
@@ -34,7 +33,6 @@ export function App() {
         <DiscoveryIndex />
       </main>
       <LabOverlay />
-      <LabsDrawer />
       <GalleryPanel />
       <SettingsPanel />
       <HelpPanel />

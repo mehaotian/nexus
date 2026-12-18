@@ -1,6 +1,7 @@
+import { useEffect, useState } from "react";
 import { playHover, playTick, unlockSound } from "../../core/audio/sound";
 import { useGalleryStore } from "../../core/gallery/galleryStore";
-import { exitToWorld, toggleFullscreen } from "../../core/shortcuts/useShortcuts";
+import { exitToWorld, goToLabsHall, toggleFullscreen } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { Icon } from "./icons";
 
@@ -16,9 +17,20 @@ export function TopBar() {
   const toggleOverlay = useNexusStore((state) => state.toggleOverlay);
   const toggleSound = useNexusStore((state) => state.toggleSound);
   const galleryCount = useGalleryStore((state) => state.items.length);
+  const [inDiscovery, setInDiscovery] = useState(false);
 
-  const worldActive = viewMode === "world" && overlay === "none";
-  const labsActive = overlay === "labs" || viewMode === "lab";
+  // 随主世界滚动进度同步顶栏高亮：首屏高亮「世界」，进入第二屏六大实验室高亮「实验室」
+  useEffect(() => {
+    const syncSection = () => {
+      setInDiscovery(window.scrollY > window.innerHeight * 0.42);
+    };
+    syncSection();
+    window.addEventListener("scroll", syncSection, { passive: true });
+    return () => window.removeEventListener("scroll", syncSection);
+  }, []);
+
+  const worldActive = viewMode === "world" && overlay === "none" && !inDiscovery;
+  const labsActive = overlay === "none" && (viewMode === "lab" || (viewMode === "world" && inDiscovery));
   const galleryActive = overlay === "gallery";
 
   return (
@@ -54,13 +66,10 @@ export function TopBar() {
         <button
           type="button"
           className="nav-link"
-          data-cursor="实验室"
+          data-cursor="六大实验室"
           aria-pressed={labsActive}
           onPointerEnter={playHover}
-          onClick={() => {
-            toggleOverlay("labs");
-            playTick("mid");
-          }}
+          onClick={goToLabsHall}
         >
           <span>实验室</span>
         </button>

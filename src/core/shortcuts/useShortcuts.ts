@@ -123,6 +123,44 @@ export function exitToWorld(): void {
 }
 
 /**
+ * 直达沉浸式三维「六大实验室」展厅，不再弹出割裂的列表框。
+ */
+export function goToLabsHall(): void {
+  const state = useNexusStore.getState();
+  const scrollToDiscovery = (behavior: ScrollBehavior) => {
+    const el = document.getElementById("discovery");
+    if (el) {
+      el.scrollIntoView({ behavior, block: "start" });
+    } else {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior });
+    }
+  };
+
+  if (state.viewMode === "world") {
+    state.setOverlay("none");
+    scrollToDiscovery(reducedMotionNow() ? "auto" : "smooth");
+    playTick("mid");
+    return;
+  }
+
+  state.setOverlay("none");
+  void runWarpTransition(
+    {
+      code: "02 // EXHIBITION CHAMBERS",
+      label: "六大实验室",
+      accent: "#E8C48E",
+      secondaryAccent: "#7B78FF",
+      direction: "out",
+    },
+    null,
+    () => {
+      useNexusStore.getState().exitToWorld();
+      requestAnimationFrame(() => scrollToDiscovery("auto"));
+    },
+  );
+}
+
+/**
  * 进入一个实验室：以真实三维相机空间穿梭融合切入目标实验舱。
  */
 export function enterLab(id: LabId): void {

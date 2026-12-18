@@ -5,10 +5,16 @@ import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST } from "../../labs/registry";
 import type { CoreVariant, LabId } from "../../types/nexus";
 
-const CORE_VARIANTS: readonly { id: CoreVariant; label: string }[] = [
-  { id: 0, label: "液态黑曜" },
-  { id: 1, label: "黄金扭结" },
-  { id: 2, label: "棱镜星核" },
+const CORE_VARIANTS: readonly {
+  id: CoreVariant;
+  label: string;
+  labId: LabId;
+  labMode: number;
+  ctaLabel: string;
+}[] = [
+  { id: 0, label: "黑曜金缮 · 材质", labId: "material", labMode: 2, ctaLabel: "进入 05 材质实验室" },
+  { id: 1, label: "超维环面 · 几何", labId: "geometry", labMode: 0, ctaLabel: "进入 04 几何生成器" },
+  { id: 2, label: "棱镜晶核 · 物理", labId: "physics", labMode: 0, ctaLabel: "进入 03 物理游乐场" },
 ];
 
 const SHORT_LAB_NAMES: Record<LabId, string> = {
@@ -46,25 +52,26 @@ export function HeroStage() {
   }, []);
 
   const trackStyle = { "--active-index": coreVariant } as CSSProperties;
+  const currentCore = CORE_VARIANTS[coreVariant];
 
   return (
     <section className="hero" id="world" aria-label="数字宇宙主舞台">
       <div className="hero-editorial">
         <p className="kicker">
-          <span>01 / ORBITAL SINGULARITY</span>
+          <span>01 / NEXUS LABS CORE</span>
           <span className="kicker-dot" aria-hidden="true" />
           <span className="kicker-clock">{clock}</span>
         </p>
 
         <h1 className="hero-headline">
-          <span className="hero-title-light">探索</span>
-          <span className="hero-title-accent">未见之境</span>
+          <span className="hero-title-light">实时三维</span>
+          <span className="hero-title-accent">光影实验场</span>
         </h1>
 
-        <p className="lede">光、物质、运动与想象构成的实时三维数字宇宙。</p>
+        <p className="lede">六个可交互 WebGL 实验舱：粒子、流体、物理、几何、材质与声音。中央奇点实时呈现精选实验核心。</p>
 
         <div className="hero-controls">
-          <div className="morph-track" role="group" aria-label="三维核心形态切换" style={trackStyle}>
+          <div className="morph-track" role="group" aria-label="精选实验核心形态切换" style={trackStyle}>
             {CORE_VARIANTS.map((item) => {
               const active = coreVariant === item.id;
               return (
@@ -73,8 +80,11 @@ export function HeroStage() {
                   type="button"
                   className={active ? "morph-tab is-active" : "morph-tab"}
                   aria-pressed={active}
-                  data-cursor="切换核心"
-                  onPointerEnter={playHover}
+                  data-cursor="切换精选核心"
+                  onPointerEnter={() => {
+                    playHover();
+                    preloadLab(item.labId);
+                  }}
                   onClick={() => {
                     setCoreVariant(item.id);
                     playTick("mid");
@@ -86,6 +96,23 @@ export function HeroStage() {
             })}
             <span className="morph-indicator" aria-hidden="true" />
           </div>
+
+          <button
+            type="button"
+            className="hero-enter-lab"
+            data-cursor="步入实验舱"
+            onPointerEnter={() => {
+              playHover();
+              preloadLab(currentCore.labId);
+            }}
+            onClick={() => {
+              useNexusStore.getState().setLabMode(currentCore.labId, currentCore.labMode);
+              enterLab(currentCore.labId);
+            }}
+          >
+            <span>{currentCore.ctaLabel}</span>
+            <span aria-hidden="true">↗</span>
+          </button>
         </div>
       </div>
 
