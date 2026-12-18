@@ -1,6 +1,7 @@
-import { type CSSProperties, useState } from "react";
-import { playTick } from "../../core/audio/sound";
-import { enterLab, exitToWorld } from "../../core/shortcuts/useShortcuts";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { playHover, playTick } from "../../core/audio/sound";
+import { useGalleryStore } from "../../core/gallery/galleryStore";
+import { captureLabSnapshot, enterLab, exitToWorld } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST, LAB_REGISTRY } from "../../labs/registry";
 import type { LabId } from "../../types/nexus";
@@ -16,7 +17,7 @@ const SHORT_LAB_NAMES: Record<LabId, string> = {
 };
 
 /**
- * 科幻实验室交互控制台：左上悬浮头标与操作提示、左下六舱微导航瞬移、右下可折叠切角参数控制台。
+ * 科幻实验室交互控制台：左上悬浮头标与操作提示、左下六舱微导航瞬移、右下可折叠切角参数与快照控制台。
  */
 export function LabOverlay() {
   const viewMode = useNexusStore((state) => state.viewMode);
@@ -27,8 +28,28 @@ export function LabOverlay() {
   const setLabMode = useNexusStore((state) => state.setLabMode);
   const triggerLabPulse = useNexusStore((state) => state.triggerLabPulse);
   const resetActive = useNexusStore((state) => state.resetActive);
+  const setOverlay = useNexusStore((state) => state.setOverlay);
+  const lastSavedAt = useGalleryStore((state) => state.lastSavedAt);
+
   const [collapsed, setCollapsed] = useState(false);
   const [pulsing, setPulsing] = useState(false);
+  const [shutter, setShutter] = useState(false);
+  const [toastVisible, setToastVisible] = useState(false);
+  const prevSavedRef = useRef(lastSavedAt);
+
+  // 响应点击按钮或按 S 键触发的快照保存，给出快门闪光与轻提示
+  useEffect(() => {
+    if (lastSavedAt === 0 || lastSavedAt === prevSavedRef.current) return;
+    prevSavedRef.current = lastSavedAt;
+    setShutter(true);
+    setToastVisible(true);
+    const shutterTimer = window.setTimeout(() => setShutter(false), 260);
+    const toastTimer = window.setTimeout(() => setToastVisible(false), 3200);
+    return () => {
+      window.clearTimeout(shutterTimer);
+      window.clearTimeout(toastTimer);
+    };
+  }, [lastSavedAt]);
 
   if (viewMode !== "lab" || !activeLab || !params) return null;
   const lab = LAB_REGISTRY[activeLab];
@@ -47,8 +68,34 @@ export function LabOverlay() {
     window.setTimeout(() => setPulsing(false), 320);
   };
 
+  /**
+   * 定格当前三维画面与实验参数并写入画廊。
+   */
+  const handleSnapshot = () => {
+    captureLabSnapshot();
+  };
+
   return (
     <section className="lab-overlay" aria-label={lab.name} style={themeStyle}>
+      {shutter ? <div className="shutter-flash" aria-hidden="true" /> : null}
+
+      {toastVisible ? (
+        <div className="snapshot-toast" role="status" aria-live="polite">
+          <i className="snapshot-toast-dot" aria-hidden="true" />
+          <span>已定格快照并保存参数至画廊</span>
+          <button
+            type="button"
+            onClick={() => {
+              setToastVisible(false);
+              setOverlay("gallery");
+              playTick("mid");
+            }}
+          >
+            打开画廊 ↗
+          </button>
+        </div>
+      ) : null}
+
       <div className="lab-hud-head">
         <div className="lab-badge">
           <span className="lab-badge-code">
@@ -76,6 +123,7 @@ export function LabOverlay() {
                 style={itemStyle}
                 aria-current={current ? "page" : undefined}
                 data-cursor={item.name}
+                onPointerEnter={playHover}
                 onClick={() => {
                   if (!current) enterLab(item.id);
                 }}
@@ -119,6 +167,7 @@ export function LabOverlay() {
                       className={selected ? "lab-mode-btn is-active" : "lab-mode-btn"}
                       aria-pressed={selected}
                       data-cursor="切换模式"
+                      onPointerEnter={playHover}
                       onClick={() => {
                         setLabMode(activeLab, index);
                         playTick("mid");
@@ -149,16 +198,27 @@ export function LabOverlay() {
                 />
               </div>
 
-              <button
-                type="button"
-                className={pulsing ? "lab-pulse-btn is-pulsing" : "lab-pulse-btn"}
-                data-cursor="触发脉冲"
-                onClick={handlePulse}
-              >
-                <span className="lab-pulse-glow" aria-hidden="true" />
-                <span className="lab-pulse-icon" aria-hidden="true">◈</span>
-                <span>{lab.actionLabel}</span>
-              </button>
+              <div className="lab-primary-row">
+                <button
+                  type="button"
+                  className={pulsing ? "lab-pulse-btn is-pulsing" : "lab-pulse-btn"}
+                  data-cursor="触发脉冲"
+                  onClick={handlePulse}
+                >
+                  <span className="lab-pulse-glow" aria-hidden="true" />
+                  <span className="lab-pulse-icon" aria-hidden="true">◈</span>
+                  <span>{lab.actionLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  className="lab-snap-btn"
+                  data-cursor="定格快照"
+                  title="定格快照并存入画廊 (快捷键 S)"
+                  onClick={handleSnapshot}
+                >
+                  <span>◎ 快照</span>
+                </button>
+              </div>
 
               <div className="lab-actions">
                 <button

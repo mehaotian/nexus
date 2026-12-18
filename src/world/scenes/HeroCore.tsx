@@ -413,6 +413,14 @@ export function HeroCore() {
   const morphScaleRef = useRef(1);
   const prevVariantRef = useRef(coreVariant);
   const smoothScrollRef = useRef(0);
+  // 左键热区拖拽惯性旋转与 Shift+滚轮缩放状态
+  const dragActiveRef = useRef(false);
+  const dragMovedRef = useRef(false);
+  const dragStartRef = useRef({ x: 0, y: 0, lastX: 0, lastY: 0 });
+  const dragOffsetRef = useRef({ x: 0, y: 0 });
+  const dragVelRef = useRef({ x: 0, y: 0 });
+  const zoomTargetRef = useRef(1);
+  const zoomCurrentRef = useRef(1);
 
   // L1 三种极具辨识度的核心形态几何体
   const variantGeometries = useMemo(() => {
@@ -542,13 +550,61 @@ export function HeroCore() {
     [coreMaterial, haloMaterial, accretionMaterial],
   );
 
-  // 卸载时清理核心聚焦态与指针样式
-  useEffect(
-    () => () => {
+  // 卸载时清理核心聚焦态与指针样式，并注册全局拖拽释放与 Shift+滚轮核心缩放监听
+  useEffect(() => {
+    const onPointerMove = (event: PointerEvent) => {
+      if (!dragActiveRef.current) return;
+      const dx = event.clientX - dragStartRef.current.lastX;
+      const dy = event.clientY - dragStartRef.current.lastY;
+      dragStartRef.current.lastX = event.clientX;
+      dragStartRef.current.lastY = event.clientY;
+      if (Math.hypot(event.clientX - dragStartRef.current.x, event.clientY - dragStartRef.current.y) > 5) {
+        dragMovedRef.current = true;
+      }
+      dragOffsetRef.current.y += dx * 0.009;
+      dragOffsetRef.current.x = Math.max(-1.1, Math.min(1.1, dragOffsetRef.current.x + dy * 0.008));
+      dragVelRef.current.y = dx * 0.012;
+      dragVelRef.current.x = dy * 0.01;
+    };
+
+    const onPointerUp = () => {
+      if (!dragActiveRef.current) return;
+      dragActiveRef.current = false;
+      document.body.style.cursor = hoveredRef.current ? "grab" : "";
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      const store = useNexusStore.getState();
+      if (store.viewMode !== "world" || store.activeOverlay !== "none") return;
+      if (!event.shiftKey || worldScroll.progress > 0.35) return;
+      event.preventDefault();
+      const next = zoomTargetRef.current - event.deltaY * 0.0012;
+      zoomTargetRef.current = Math.max(0.76, Math.min(1.42, next));
+    };
+
+    const onKeyReset = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "r") return;
+      if (useNexusStore.getState().viewMode !== "world") return;
+      zoomTargetRef.current = 1;
+      dragOffsetRef.current.x = 0;
+      dragOffsetRef.current.y = 0;
+      dragVelRef.current.x = 0;
+      dragVelRef.current.y = 0;
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("keydown", onKeyReset);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKeyReset);
+      document.body.style.cursor = "";
       useNexusStore.getState().setFocusedCore(false);
-    },
-    [],
-  );
+    };
+  }, []);
 
   /**
    * 指针悬停核心：激活边缘辉光并通知全局聚焦态。
@@ -558,7 +614,7 @@ export function HeroCore() {
     hoveredRef.current = true;
     useNexusStore.getState().setFocusedCore(true);
     boostRef.current = Math.max(boostRef.current, 0.65);
-    document.body.style.cursor = "pointer";
+    document.body.style.cursor = dragActiveRef.current ? "grabbing" : "grab";
   };
 
   /**
@@ -568,14 +624,35 @@ export function HeroCore() {
     event.stopPropagation();
     hoveredRef.current = false;
     useNexusStore.getState().setFocusedCore(false);
-    document.body.style.cursor = "";
+    if (!dragActiveRef.current) document.body.style.cursor = "";
   };
 
   /**
-   * 单击核心：从命中点激发能量冲击波涟漪并播放高频提示音。
+   * 在核心热区按下左键：开启自由拖拽旋转，不干扰外围页面滚动。
+   */
+  const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    dragActiveRef.current = true;
+    dragMovedRef.current = false;
+    dragStartRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+    };
+    document.body.style.cursor = "grabbing";
+  };
+
+  /**
+   * 单击核心（非拖拽）：从命中点激发能量冲击波涟漪并播放高频提示音。
    */
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
+    if (dragMovedRef.current) {
+      dragMovedRef.current = false;
+      return;
+    }
     rippleRef.current = 0.002;
     if (coreMeshRef.current) {
       rippleOriginRef.current.copy(event.point);
@@ -615,20 +692,36 @@ export function HeroCore() {
       rippleRef.current = Math.min(1, rippleRef.current + delta * 1.18);
     }
 
+    // 松手后应用拖拽角速度阻尼，让自由旋转自然回稳
+    if (!dragActiveRef.current) {
+      const inertia = Math.exp(-3.4 * delta);
+      dragOffsetRef.current.y += dragVelRef.current.y * delta * 14;
+      dragOffsetRef.current.x = Math.max(
+        -1.1,
+        Math.min(1.1, dragOffsetRef.current.x + dragVelRef.current.x * delta * 14),
+      );
+      dragVelRef.current.x *= inertia;
+      dragVelRef.current.y *= inertia;
+      // 缓慢平滑回正俯仰角
+      dragOffsetRef.current.x *= Math.exp(-0.45 * delta);
+    }
+
+    zoomCurrentRef.current += (zoomTargetRef.current - zoomCurrentRef.current) * (1 - Math.exp(-8 * delta));
+
     // 随滚动进度平滑退向远景上方并缩小，为探索通道雕塑让出中央舞台
     if (rootRef.current) {
       const floatY = Math.sin(elapsed * 1.15) * (reduced ? 0.03 : 0.09) * (1 - p * 0.7);
       rootRef.current.position.set(0, 0.15 + p * 7.8 + floatY, -p * 13.5);
       const scrollScale = 1 - p * 0.66;
       const hoverScale = 1 + hoverLevelRef.current * 0.045;
-      rootRef.current.scale.setScalar(scrollScale * hoverScale);
+      rootRef.current.scale.setScalar(scrollScale * hoverScale * zoomCurrentRef.current);
     }
 
-    // L1 磁吸倾斜与自转
+    // L1 磁吸倾斜与左键拖拽自由旋转叠加
     if (corePivotRef.current) {
       const magnet = (0.14 + hoverLevelRef.current * 0.34) * (reduced ? 0.4 : 1);
-      const targetRotX = -state.pointer.y * magnet;
-      const targetRotY = state.pointer.x * magnet;
+      const targetRotX = -state.pointer.y * magnet + dragOffsetRef.current.x;
+      const targetRotY = state.pointer.x * magnet + dragOffsetRef.current.y;
       corePivotRef.current.rotation.x += (targetRotX - corePivotRef.current.rotation.x) * damp;
       corePivotRef.current.rotation.y += (targetRotY - corePivotRef.current.rotation.y) * damp;
     }
@@ -685,6 +778,7 @@ export function HeroCore() {
           material={coreMaterial}
           onPointerOver={handlePointerOver}
           onPointerOut={handlePointerOut}
+          onPointerDown={handlePointerDown}
           onClick={handleClick}
           onDoubleClick={handleDoubleClick}
         />

@@ -1,4 +1,5 @@
-import { playTick, unlockSound } from "../../core/audio/sound";
+import { playHover, playTick, unlockSound } from "../../core/audio/sound";
+import { useGalleryStore } from "../../core/gallery/galleryStore";
 import { exitToWorld, toggleFullscreen } from "../../core/shortcuts/useShortcuts";
 import { useNexusStore } from "../../core/store/useNexusStore";
 import type { QualityTier } from "../../types/nexus";
@@ -25,6 +26,7 @@ export function TopBar() {
   const paused = useNexusStore((state) => state.paused);
   const toggleOverlay = useNexusStore((state) => state.toggleOverlay);
   const toggleSound = useNexusStore((state) => state.toggleSound);
+  const galleryCount = useGalleryStore((state) => state.items.length);
 
   const worldActive = viewMode === "world" && overlay === "none";
   const labsActive = overlay === "labs" || viewMode === "lab";
@@ -33,7 +35,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand-pod">
-        <button className="brand" type="button" data-cursor="世界" onClick={exitToWorld}>
+        <button className="brand" type="button" data-cursor="世界" onPointerEnter={playHover} onClick={exitToWorld}>
           <span className="brand-mark" aria-hidden="true" />
           <span className="brand-name">NEXUS</span>
         </button>
@@ -52,6 +54,7 @@ export function TopBar() {
           className="orbit-tab"
           data-cursor="世界"
           aria-pressed={worldActive}
+          onPointerEnter={playHover}
           onClick={exitToWorld}
         >
           <span className="orbit-idx">01</span>
@@ -62,6 +65,7 @@ export function TopBar() {
           className="orbit-tab"
           data-cursor="实验室"
           aria-pressed={labsActive}
+          onPointerEnter={playHover}
           onClick={() => {
             toggleOverlay("labs");
             playTick("mid");
@@ -75,6 +79,7 @@ export function TopBar() {
           className="orbit-tab"
           data-cursor="画廊"
           aria-pressed={galleryActive}
+          onPointerEnter={playHover}
           onClick={() => {
             toggleOverlay("gallery");
             playTick("mid");
@@ -82,6 +87,7 @@ export function TopBar() {
         >
           <span className="orbit-idx">03</span>
           <span>画廊</span>
+          {galleryCount > 0 ? <span className="orbit-badge">{galleryCount}</span> : null}
         </button>
       </nav>
 
