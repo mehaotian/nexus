@@ -2,10 +2,12 @@ import { create } from "zustand";
 import { LAB_IDS, type CoreVariant, type LabId, type LabParams, type MotionMode, type OverlayId, type QualityMode, type QualityTier, type ViewMode } from "../../types/nexus";
 
 type LabParamMap = Record<LabId, LabParams>;
+type LabModeMap = Record<LabId, number>;
 
 type NexusState = {
   viewMode: ViewMode;
   activeLab: LabId | null;
+  hoveredLab: LabId | null;
   coreVariant: CoreVariant;
   focusedCore: boolean;
   paused: boolean;
@@ -18,8 +20,11 @@ type NexusState = {
   systemReduced: boolean;
   hidden: boolean;
   labParams: LabParamMap;
+  labModes: LabModeMap;
+  labPulse: number;
   enterLab: (id: LabId) => void;
   exitToWorld: () => void;
+  setHoveredLab: (id: LabId | null) => void;
   setOverlay: (id: OverlayId) => void;
   toggleOverlay: (id: Exclude<OverlayId, "none">) => void;
   togglePaused: () => void;
@@ -31,8 +36,11 @@ type NexusState = {
   setSystemReduced: (reduced: boolean) => void;
   setHidden: (hidden: boolean) => void;
   setCoreVariant: (variant: CoreVariant) => void;
+  cycleCoreVariant: () => void;
   setFocusedCore: (focused: boolean) => void;
   setLabParam: (id: LabId, key: keyof LabParams, value: number) => void;
+  setLabMode: (id: LabId, mode: number) => void;
+  triggerLabPulse: () => void;
   resetActive: () => void;
 };
 
@@ -41,9 +49,19 @@ type NexusState = {
  */
 function createLabParams(): LabParamMap {
   return LAB_IDS.reduce((map, id) => {
-    map[id] = { intensity: 50, speed: 50, detail: 50 };
+    map[id] = { intensity: 60, speed: 52, detail: 65 };
     return map;
   }, {} as LabParamMap);
+}
+
+/**
+ * 生成六个实验室的默认子模式索引。
+ */
+function createLabModes(): LabModeMap {
+  return LAB_IDS.reduce((map, id) => {
+    map[id] = 0;
+    return map;
+  }, {} as LabModeMap);
 }
 
 /**
@@ -58,6 +76,7 @@ export function motionIsReduced(motionMode: MotionMode, systemReduced: boolean):
 export const useNexusStore = create<NexusState>((set) => ({
   viewMode: "world",
   activeLab: null,
+  hoveredLab: null,
   coreVariant: 0,
   focusedCore: false,
   paused: false,
@@ -70,8 +89,11 @@ export const useNexusStore = create<NexusState>((set) => ({
   systemReduced: false,
   hidden: false,
   labParams: createLabParams(),
-  enterLab: (id) => set({ viewMode: "lab", activeLab: id, activeOverlay: "none" }),
+  labModes: createLabModes(),
+  labPulse: 0,
+  enterLab: (id) => set({ viewMode: "lab", activeLab: id, hoveredLab: null, activeOverlay: "none" }),
   exitToWorld: () => set({ viewMode: "world", activeLab: null, activeOverlay: "none" }),
+  setHoveredLab: (id) => set({ hoveredLab: id }),
   setOverlay: (id) => set({ activeOverlay: id }),
   toggleOverlay: (id) => set((state) => ({ activeOverlay: state.activeOverlay === id ? "none" : id })),
   togglePaused: () => set((state) => ({ paused: !state.paused })),
@@ -83,6 +105,7 @@ export const useNexusStore = create<NexusState>((set) => ({
   setSystemReduced: (reduced) => set({ systemReduced: reduced }),
   setHidden: (hidden) => set({ hidden }),
   setCoreVariant: (variant) => set({ coreVariant: variant }),
+  cycleCoreVariant: () => set((state) => ({ coreVariant: ((state.coreVariant + 1) % 3) as CoreVariant })),
   setFocusedCore: (focused) => set({ focusedCore: focused }),
   setLabParam: (id, key, value) =>
     set((state) => ({
@@ -91,14 +114,27 @@ export const useNexusStore = create<NexusState>((set) => ({
         [id]: { ...state.labParams[id], [key]: value },
       },
     })),
+  setLabMode: (id, mode) =>
+    set((state) => ({
+      labModes: {
+        ...state.labModes,
+        [id]: mode,
+      },
+    })),
+  triggerLabPulse: () => set((state) => ({ labPulse: state.labPulse + 1 })),
   resetActive: () =>
     set((state) => {
       if (state.viewMode === "lab" && state.activeLab) {
         return {
           labParams: {
             ...state.labParams,
-            [state.activeLab]: { intensity: 50, speed: 50, detail: 50 },
+            [state.activeLab]: { intensity: 60, speed: 52, detail: 65 },
           },
+          labModes: {
+            ...state.labModes,
+            [state.activeLab]: 0,
+          },
+          labPulse: state.labPulse + 1,
         };
       }
       return { coreVariant: 0, focusedCore: false, paused: false };

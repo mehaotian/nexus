@@ -1,19 +1,25 @@
 :root {
-  --nx-void: #080d17;
-  --nx-space: #111c2b;
-  --nx-surface: #1c2c40;
-  --nx-surface-glass: rgba(17, 28, 43, 0.72);
-  --nx-border: rgba(226, 236, 245, 0.1);
-  --nx-border-strong: rgba(91, 232, 206, 0.42);
-  --nx-accent: #5be8ce;
-  --nx-electric: #6f7cff;
-  --nx-violet: #b08aff;
-  --nx-text: #e2ecf5;
-  --nx-muted: #8294a9;
+  --nx-void: #050811;
+  --nx-space: #080e1a;
+  --nx-surface: #0e182b;
+  --nx-surface-glass: rgba(8, 14, 26, 0.56);
+  --nx-surface-glass-strong: rgba(8, 14, 26, 0.8);
+  --nx-border: rgba(164, 206, 255, 0.16);
+  --nx-border-faint: rgba(164, 206, 255, 0.08);
+  --nx-border-strong: rgba(56, 248, 212, 0.5);
+  --nx-accent: #38f8d4;
+  --nx-cyan: #38f8d4;
+  --nx-electric: #5d8bff;
+  --nx-violet: #b884ff;
+  --nx-text: #eaf3ff;
+  --nx-text-soft: #b8c9e0;
+  --nx-muted: #7b90ad;
   --nx-font-display: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   --nx-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --nx-font-sans: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-  --nx-radius-btn: 12px;
-  --nx-radius-panel: 18px;
+  --nx-cut-xs: 7px;
+  --nx-cut-sm: 10px;
+  --nx-cut-md: 14px;
+  --nx-cut-lg: 18px;
   --nx-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }

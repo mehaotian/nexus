@@ -1,8 +1,8 @@
-import { EffectComposer, Vignette } from "@react-three/postprocessing";
+import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
 import { useNexusStore } from "../../core/store/useNexusStore";
 
 /**
- * 低强度暗角。低画质档关闭整条后期链，把填充率留给场景。
+ * 选择性辉光与边缘暗角后期链。低画质档关闭后期，中/高档根据性能分级调节辉光强度。
  */
 export function Grade() {
   const tier = useNexusStore((state) => state.resolvedTier);
@@ -10,7 +10,13 @@ export function Grade() {
 
   return (
     <EffectComposer multisampling={0} enableNormalPass={false}>
-      <Vignette eskil={false} offset={0.18} darkness={tier === "high" ? 0.62 : 0.4} />
+      <Bloom
+        mipmapBlur
+        luminanceThreshold={0.72}
+        luminanceSmoothing={0.28}
+        intensity={tier === "high" ? 0.72 : 0.45}
+      />
+      <Vignette eskil={false} offset={0.22} darkness={tier === "high" ? 0.68 : 0.48} />
     </EffectComposer>
   );
 }

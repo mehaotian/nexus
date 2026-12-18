@@ -9,7 +9,7 @@ import { Grade } from "./post/Grade";
 import { WorldManager } from "./WorldManager";
 
 /**
- * 全站唯一的 WebGL 画布。画质、暂停和页面隐藏都会直接作用在这条渲染链上。
+ * 全站唯一的 WebGL 画布。画布本身保持交互通道畅通，悬浮 HUD 仅在控件区域接收点击。
  */
 export default function WorldCanvas() {
   const tier = useNexusStore((state) => state.resolvedTier);
@@ -18,13 +18,13 @@ export default function WorldCanvas() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    advanceBoot(72, "连接渲染器");
+    advanceBoot(76, "初始化量子渲染管线");
   }, []);
 
   return (
     <Canvas
       className={ready ? "world-canvas is-ready" : "world-canvas"}
-      style={{ position: "fixed", inset: 0, width: "100%", height: "100%", zIndex: 0, pointerEvents: "none" }}
+      style={{ position: "fixed", inset: 0, width: "100%", height: "100%", zIndex: 0, pointerEvents: "auto" }}
       dpr={pixelRatioFor(tier)}
       frameloop={paused || hidden ? "demand" : "always"}
       gl={{
@@ -39,8 +39,9 @@ export default function WorldCanvas() {
         dismissBoot();
       }}
     >
-      <color attach="background" args={["#080d17"]} />
-      <PerspectiveCamera makeDefault position={[0, 0, 7.2]} fov={38} near={0.1} far={80} />
+      <color attach="background" args={["#050811"]} />
+      <fogExp2 attach="fog" args={["#050811", 0.036]} />
+      <PerspectiveCamera makeDefault position={[0, 0, 7.6]} fov={40} near={0.1} far={120} />
       <WorldManager />
       <Grade />
     </Canvas>
@@ -48,9 +49,9 @@ export default function WorldCanvas() {
 }
 
 /**
- * 设定渲染器的色彩和胶片色调映射，让后续材质处于同一套曝光下。
+ * 设定渲染器的胶片色调映射与曝光，确保高光泛光与暗部层次统一。
  */
 function prepareRenderer(gl: WebGLRenderer): void {
   gl.toneMapping = ACESFilmicToneMapping;
-  gl.toneMappingExposure = 1.05;
+  gl.toneMappingExposure = 1.12;
 }
