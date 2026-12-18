@@ -46,13 +46,10 @@ export function DiscoveryIndex() {
   }, [inExhibition, setPreviewLab, viewMode]);
 
   /**
-   * 点击底部标尺项：未选中时瞬切全屏真实实验室，已选中时直接进入完整实验室驾驶舱。
+   * 点击底部标尺项：专注切换全屏真实实验室，避免重复点击意外触发跳转打断预览。
    */
   const handleSelectSlot = (id: LabId) => {
-    if (previewLab === id) {
-      enterLab(id);
-      return;
-    }
+    if (previewLab === id) return;
     preloadLab(id);
     setPreviewLab(id);
     playTick("mid");
@@ -103,7 +100,7 @@ export function DiscoveryIndex() {
                 type="button"
                 className={isCurrent ? "exhibit-slot is-active" : "exhibit-slot"}
                 aria-pressed={isCurrent}
-                data-cursor={isCurrent ? `进入 · ${lab.name}` : `预览 · ${lab.name}`}
+                data-cursor={isCurrent ? lab.name : `切换 · ${lab.name}`}
                 onPointerEnter={() => {
                   preloadLab(lab.id);
                   playHover();

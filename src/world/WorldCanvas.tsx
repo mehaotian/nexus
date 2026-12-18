@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ACESFilmicToneMapping, type WebGLRenderer } from "three";
 import { advanceBoot, dismissBoot } from "../boot";
 import { pixelRatioFor } from "../core/performance/tier";
+import { registerStageVeilElement } from "../core/scroll/transitionSignal";
 import { useNexusStore } from "../core/store/useNexusStore";
 import { ExportBridge } from "./ExportBridge";
 import { Grade } from "./post/Grade";
@@ -78,6 +79,9 @@ export default function WorldCanvas() {
         <WarpRig3D />
         <Grade />
       </Canvas>
+
+      {/* 位于 WebGL 画布之上、文字 HUD 之下的零开销黑曜光学溶变幕：无缝衔接首屏↔二屏与二屏实景切换 */}
+      <div className="stage-veil" ref={registerStageVeilElement} aria-hidden="true" />
 
       {contextLost ? (
         <div className="context-lost-banner" role="status" aria-live="polite">

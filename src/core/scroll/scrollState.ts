@@ -1,4 +1,5 @@
 import { useNexusStore } from "../store/useNexusStore";
+import { updateScrollVeil } from "./transitionSignal";
 
 /**
  * 主世界滚动进度的零开销共享状态，供 3D 渲染帧循环直接读取而无需触发 React 重绘。
@@ -13,7 +14,8 @@ export const worldScroll = {
 };
 
 /**
- * 按当前文档高度与视口高度刷新主世界滚动进度，并带迟滞阈值切换第二屏实时实景实验室状态。
+ * 按当前文档高度与视口高度刷新主世界滚动进度，同步驱动首屏↔二屏黑曜光学溶变幕，
+ * 并在纯黑曜幕峰值（0.46 ~ 0.54）内安全完成首屏与真实实验室的隐形切换。
  */
 export function syncWorldScroll(): void {
   const vh = Math.max(1, window.innerHeight);
@@ -26,12 +28,15 @@ export function syncWorldScroll(): void {
   worldScroll.progress = next;
   worldScroll.chapter = Math.min(1, Math.max(0, window.scrollY / vh));
 
-  // 使用迟滞阈值避免在中线附近反复切景闪烁
   const store = useNexusStore.getState();
-  if (store.viewMode === "world") {
-    if (!store.inExhibition && next >= 0.5) {
+  const isWorld = store.viewMode === "world";
+  updateScrollVeil(next, isWorld);
+
+  // 交接阈值落在 0.46~0.54 纯黑曜幕平台内，无论快滑、慢滑还是中途折返都绝不露馅
+  if (isWorld) {
+    if (!store.inExhibition && next >= 0.51) {
       store.setInExhibition(true);
-    } else if (store.inExhibition && next <= 0.42) {
+    } else if (store.inExhibition && next <= 0.49) {
       store.setInExhibition(false);
     }
   }

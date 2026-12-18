@@ -68,6 +68,16 @@ input:focus-visible {
   opacity: 1;
 }
 
+.stage-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: var(--nx-void);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
 /* =========================================================
    极简左侧空间深度光丝 (Aperture)
    ========================================================= */
@@ -373,6 +383,7 @@ body.is-locked main {
 
 .hero {
   position: relative;
+  z-index: 4;
   min-height: 100svh;
   padding: 108px 56px 78px 64px;
   display: flex;
