@@ -374,7 +374,7 @@ export default function AudioScene() {
           ambientTimerRef.current = 0;
           synth.triggerSpatialChord(0, intensityNorm * 0.82, detailNorm, px, py);
           spawnSoundwaveRing("#5e95ff", 6.2, 0.48, FLOOR_Y + 0.14);
-          shockRef.current = Math.min(1.2, shockRef.current + 0.55);
+          shockRef.current = Math.min(0.85, shockRef.current + 0.28);
         }
       } else {
         ambientTimerRef.current = 0;

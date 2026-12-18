@@ -37,12 +37,12 @@ export function Aperture() {
   return (
     <div className="aperture" aria-hidden="true">
       <div className="depth-rail">
-        <span className="depth-end">01</span>
+        <span className="depth-end">00</span>
         <div className="depth-track">
           <span className="depth-fill" ref={fillRef} />
           <span className="depth-dot" ref={dotRef} />
         </div>
-        <span className="depth-end">02</span>
+        <span className="depth-end">06</span>
       </div>
     </div>
   );

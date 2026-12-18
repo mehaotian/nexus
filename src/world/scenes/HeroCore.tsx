@@ -1213,8 +1213,8 @@ export function HeroCore() {
     const damp = 1 - Math.exp(-6.2 * delta);
     const elapsed = state.clock.elapsedTime * motionScale;
 
-    smoothScrollRef.current += (worldScroll.progress - smoothScrollRef.current) * damp;
-    const p = smoothScrollRef.current;
+    smoothScrollRef.current += (worldScroll.chapter - smoothScrollRef.current) * damp;
+    const p = Math.min(1, Math.max(0, smoothScrollRef.current));
 
     const targetHover = hoveredRef.current ? 1 : 0;
     hoverLevelRef.current += (targetHover - hoverLevelRef.current) * (1 - Math.exp(-8 * delta));
@@ -1241,13 +1241,17 @@ export function HeroCore() {
 
     zoomCurrentRef.current += (zoomTargetRef.current - zoomCurrentRef.current) * (1 - Math.exp(-8 * delta));
 
-    // 随滚动进度平滑退向远景上方并缩小，为探索通道雕塑让出中央舞台
+    // 随第 0->1 章滚动平滑退向远景上方并彻底隐退，不遮挡后续六大单舱巨幕雕塑
     if (rootRef.current) {
-      const floatY = Math.sin(elapsed * 0.95) * (reduced ? 0.025 : 0.075) * (1 - p * 0.7);
-      rootRef.current.position.set(0, 0.15 + p * 7.8 + floatY, -p * 13.5);
-      const scrollScale = 1 - p * 0.66;
-      const hoverScale = 1 + hoverLevelRef.current * 0.04;
-      rootRef.current.scale.setScalar(scrollScale * hoverScale * zoomCurrentRef.current);
+      const visible = p < 0.96;
+      rootRef.current.visible = visible;
+      if (visible) {
+        const floatY = Math.sin(elapsed * 0.95) * (reduced ? 0.025 : 0.075) * (1 - p * 0.7);
+        rootRef.current.position.set(0, 0.15 + p * 8.2 + floatY, -p * 14.5);
+        const scrollScale = Math.max(0.01, 1 - p * 0.74);
+        const hoverScale = 1 + hoverLevelRef.current * 0.04;
+        rootRef.current.scale.setScalar(scrollScale * hoverScale * zoomCurrentRef.current);
+      }
     }
 
     // L1 磁吸微倾与左键拖拽自由旋转叠加

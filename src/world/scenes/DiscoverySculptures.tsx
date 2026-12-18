@@ -10,8 +10,10 @@ import {
   Mesh,
   Object3D,
   ShaderMaterial,
+  Vector2,
+  Vector3,
 } from "three";
-import { playHover } from "../../core/audio/sound";
+import { playHover, playTick } from "../../core/audio/sound";
 import { useReducedMotion } from "../../core/performance/PerformanceManager";
 import { worldScroll } from "../../core/scroll/scrollState";
 import { enterLab, preloadLab } from "../../core/shortcuts/useShortcuts";
@@ -19,25 +21,29 @@ import { useNexusStore } from "../../core/store/useNexusStore";
 import { LAB_LIST, type LabDefinition } from "../../labs/registry";
 import type { LabId, QualityTier } from "../../types/nexus";
 
-type HoverSignal = {
-  value: number;
+type ChapterSignal = {
+  hover: number;
+  pulse: number;
+  pointerX: number;
+  pointerY: number;
 };
 
-type SculptureVisualProps = {
+type ShowcaseVisualProps = {
   tier: QualityTier;
   reduced: boolean;
-  hoverSignal: HoverSignal;
+  signal: ChapterSignal;
 };
 
 const GALAXY_COUNTS: Record<QualityTier, number> = {
-  high: 560,
-  medium: 360,
-  low: 200,
+  high: 1400,
+  medium: 920,
+  low: 520,
 };
 
 const GALAXY_VERTEX_SHADER = /* glsl */ `
   uniform float uPhase;
   uniform float uHover;
+  uniform float uPulse;
   uniform float uPixelRatio;
 
   attribute float aAngle;
@@ -50,18 +56,20 @@ const GALAXY_VERTEX_SHADER = /* glsl */ `
   varying float vAlpha;
 
   void main() {
-    float spin = uPhase * (0.68 + (1.0 - aRadius) * 0.85);
+    float spin = uPhase * (0.58 + (1.0 - aRadius / 1.45) * 0.92);
     float theta = aAngle + spin;
-    float r = aRadius * (1.0 + uHover * 0.1);
-    vec3 pos = vec3(cos(theta) * r, aHeight, sin(theta) * r);
+    float shockWave = exp(-pow((aRadius - (1.0 - uPulse) * 1.65) * 4.5, 2.0)) * uPulse;
+    float r = aRadius * (1.0 + uHover * 0.08 + shockWave * 0.22);
+    float y = aHeight + sin(theta * 3.0 + uPhase * 1.4) * 0.04 + shockWave * 0.14;
+    vec3 pos = vec3(cos(theta) * r, y, sin(theta) * r);
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     float dist = max(-mvPosition.z, 1.2);
 
-    vColor = aColor * (1.0 + uHover * 0.38);
-    vAlpha = 0.68 + 0.32 * sin(uPhase * 2.0 + aAngle * 5.0);
+    vColor = mix(aColor, vec3(1.15, 0.98, 0.76), shockWave * 0.75) * (1.0 + uHover * 0.32);
+    vAlpha = 0.65 + 0.35 * sin(uPhase * 2.0 + aAngle * 5.0);
 
-    gl_PointSize = clamp(aSize * uPixelRatio * (92.0 / dist), 1.4, 12.0);
+    gl_PointSize = clamp(aSize * uPixelRatio * (112.0 / dist) * (1.0 + shockWave * 0.45), 1.6, 15.0);
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
@@ -76,35 +84,39 @@ const GALAXY_FRAGMENT_SHADER = /* glsl */ `
     if (d > 0.5) discard;
     float core = exp(-d * d * 28.0);
     float halo = pow(max(1.0 - d * 2.0, 0.0), 2.4) * 0.42;
-    gl_FragColor = vec4(vColor * (1.08 + core * 0.35), clamp((core + halo) * vAlpha, 0.0, 1.0));
+    gl_FragColor = vec4(vColor * (1.05 + core * 0.38), clamp((core + halo) * vAlpha, 0.0, 1.0));
   }
 `;
 
-// 02 流体预览：光滑黑曜液态丝绸流体着色器（与真实全屏 GPU 流体实验室色泽与法线高光一致）
+// 02 流体展厅：巨幕光滑黑曜极光丝绸流体核（响应指针搅动与点击涟漪）
 const FLUID_SILK_VERTEX = /* glsl */ `
   uniform float uPhase;
   uniform float uHover;
+  uniform float uPulse;
+  uniform vec2 uPointer;
 
   varying vec3 vWorldPos;
   varying vec3 vNormalWorld;
   varying vec3 vLocalPos;
 
-  float silkHeight(vec3 p, float t) {
-    float w1 = sin(p.x * 3.8 + t * 0.95 + cos(p.y * 3.4 - t * 0.72));
-    float w2 = cos(p.z * 4.2 - t * 0.85 + sin(p.x * 3.1 + p.y * 2.6));
-    return (w1 * 0.58 + w2 * 0.42) * (0.045 + uHover * 0.022);
+  float silkHeight(vec3 p, float t, vec2 ptr, float pulse) {
+    float ptrWave = sin((p.x - ptr.x * 0.8) * 3.6 + (p.y - ptr.y * 0.8) * 3.2 - t * 1.4) * 0.35;
+    float w1 = sin(p.x * 2.6 + t * 0.9 + cos(p.y * 2.4 - t * 0.7));
+    float w2 = cos(p.z * 2.9 - t * 0.8 + sin(p.x * 2.3 + p.y * 2.1));
+    float pulseRing = sin(length(p.xy) * 6.5 - (1.0 - pulse) * 10.0) * pulse * 0.6;
+    return (w1 * 0.52 + w2 * 0.38 + ptrWave + pulseRing) * (0.068 + uHover * 0.028);
   }
 
   void main() {
-    float eps = 0.025;
+    float eps = 0.028;
     vec3 n = normalize(normal);
     vec3 upV = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     vec3 T = normalize(cross(upV, n));
     vec3 B = normalize(cross(n, T));
 
-    vec3 p0 = position + n * silkHeight(position, uPhase);
-    vec3 pT = position + T * eps + n * silkHeight(position + T * eps, uPhase);
-    vec3 pB = position + B * eps + n * silkHeight(position + B * eps, uPhase);
+    vec3 p0 = position + n * silkHeight(position, uPhase, uPointer, uPulse);
+    vec3 pT = position + T * eps + n * silkHeight(position + T * eps, uPhase, uPointer, uPulse);
+    vec3 pB = position + B * eps + n * silkHeight(position + B * eps, uPhase, uPointer, uPulse);
     vec3 calcN = normalize(cross(pT - p0, pB - p0));
     if (dot(calcN, n) < 0.0) calcN = -calcN;
 
@@ -119,6 +131,8 @@ const FLUID_SILK_VERTEX = /* glsl */ `
 const FLUID_SILK_FRAGMENT = /* glsl */ `
   uniform float uPhase;
   uniform float uHover;
+  uniform float uPulse;
+  uniform vec2 uPointer;
 
   varying vec3 vWorldPos;
   varying vec3 vNormalWorld;
@@ -130,38 +144,37 @@ const FLUID_SILK_FRAGMENT = /* glsl */ `
     float ndotv = clamp(dot(N, V), 0.0, 1.0);
     float fresnel = pow(1.0 - ndotv, 2.5);
 
-    // 域扭曲流体丝绸流纹（黑曜基底 + 极光青翡翠 + 皇家靛紫 + 熔融香槟金丝）
-    vec3 q = vLocalPos * 2.8;
-    float f1 = sin(q.x + cos(q.y * 1.4 - uPhase * 0.85) * 1.8 + uPhase * 0.55);
-    float f2 = cos(q.z * 1.3 + sin(q.x * 1.5 + q.y * 1.2 + uPhase * 0.7) * 1.6);
-    float ribbonA = smoothstep(0.15, 0.92, 0.5 + 0.5 * f1);
-    float ribbonB = smoothstep(0.25, 0.94, 0.5 + 0.5 * f2);
-    float goldCrest = exp(-pow(f1 + f2 * 0.65, 2.0) * 6.5);
+    vec3 q = vLocalPos * 1.9 + vec3(uPointer * 0.45, 0.0);
+    float f1 = sin(q.x + cos(q.y * 1.4 - uPhase * 0.85) * 1.8 + uPhase * 0.52);
+    float f2 = cos(q.z * 1.3 + sin(q.x * 1.5 + q.y * 1.2 + uPhase * 0.68) * 1.6);
+    float ribbonA = smoothstep(0.12, 0.92, 0.5 + 0.5 * f1);
+    float ribbonB = smoothstep(0.22, 0.94, 0.5 + 0.5 * f2);
+    float goldCrest = exp(-pow(f1 + f2 * 0.65, 2.0) * 6.0);
 
-    vec3 obsidian = vec3(0.018, 0.028, 0.056);
+    vec3 obsidian = vec3(0.016, 0.025, 0.052);
     vec3 auroraCyan = vec3(0.14, 0.86, 0.78);
     vec3 royalViolet = vec3(0.46, 0.36, 0.96);
     vec3 champagne = vec3(0.95, 0.8, 0.56);
 
     vec3 col = obsidian;
-    col += auroraCyan * ribbonA * 0.58;
-    col += royalViolet * ribbonB * 0.48;
-    col += champagne * goldCrest * (0.62 + uHover * 0.35);
+    col += auroraCyan * ribbonA * 0.38;
+    col += royalViolet * ribbonB * 0.34;
+    col += champagne * goldCrest * (0.48 + uHover * 0.28 + uPulse * 0.38);
 
-    vec3 L1 = normalize(vec3(0.55, 0.75, 0.68));
-    vec3 L2 = normalize(vec3(-0.62, -0.3, 0.72));
-    float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 42.0);
-    float spec2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 24.0);
+    vec3 L1 = normalize(vec3(0.55 + uPointer.x * 0.55, 0.72 + uPointer.y * 0.45, 0.68));
+    vec3 L2 = normalize(vec3(-0.62, -0.35, 0.72));
+    float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 48.0);
+    float spec2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 28.0);
 
-    col += vec3(0.98, 0.93, 0.84) * spec1 * 0.92;
-    col += auroraCyan * spec2 * 0.4;
-    col += mix(auroraCyan, champagne, 0.48) * fresnel * (0.68 + uHover * 0.4);
+    col += vec3(0.96, 0.92, 0.84) * spec1 * 0.76;
+    col += auroraCyan * spec2 * 0.3;
+    col += mix(auroraCyan, champagne, 0.48) * fresnel * (0.56 + uHover * 0.28 + uPulse * 0.32);
 
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-// 04 几何预览：与真实 04 几何生成器模式 0 一致的黑曜 × 熔融香槟金 CNC 槽纹雕塑着色器
+// 04 几何展厅：巨幕 CNC 黑曜熔金槽纹 (2,3) 超维环面雕塑 + 竖向金光脉冲扫描
 const GEO_KNOT_VERTEX = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vNormalWorld;
@@ -179,6 +192,7 @@ const GEO_KNOT_VERTEX = /* glsl */ `
 const GEO_KNOT_FRAGMENT = /* glsl */ `
   uniform float uPhase;
   uniform float uHover;
+  uniform float uPulse;
 
   varying vec3 vWorldPos;
   varying vec3 vNormalWorld;
@@ -191,11 +205,10 @@ const GEO_KNOT_FRAGMENT = /* glsl */ `
     float ndotv = clamp(dot(N, V), 0.0, 1.0);
     float fresnel = pow(1.0 - ndotv, 3.0);
 
-    // CNC 沿管周螺旋细槽与熔融香槟金细脉
-    float flute = 0.5 + 0.5 * sin(vUv.y * 6.2831853 * 6.0 + vUv.x * 6.2831853 * 2.0 - uPhase * 0.6);
+    float flute = 0.5 + 0.5 * sin(vUv.y * 6.2831853 * 6.0 + vUv.x * 6.2831853 * 2.0 - uPhase * 0.55);
     float goldLine = smoothstep(0.82, 0.97, flute);
 
-    vec3 obsidian = vec3(0.025, 0.032, 0.062);
+    vec3 obsidian = vec3(0.022, 0.028, 0.056);
     vec3 champagne = vec3(0.95, 0.80, 0.55);
     vec3 platinum = vec3(0.92, 0.96, 1.0);
     vec3 indigo = vec3(0.46, 0.44, 0.96);
@@ -204,40 +217,46 @@ const GEO_KNOT_FRAGMENT = /* glsl */ `
     vec3 L1 = normalize(vec3(0.55, 0.82, 0.62));
     float spec = pow(max(dot(N, normalize(L1 + V)), 0.0), 64.0);
 
+    // 点击激发自下而上的全息香槟金激光扫描波
+    float scanY = mix(-1.6, 1.6, 1.0 - uPulse);
+    float scanBand = exp(-pow((vWorldPos.y - scanY) * 5.2, 2.0)) * uPulse;
+
     vec3 col = obsidian;
-    col += platinum * studioTop * 0.48;
-    col += champagne * goldLine * (0.95 + uHover * 0.42);
-    col += platinum * spec * 0.95;
+    col += platinum * studioTop * 0.52;
+    col += champagne * goldLine * (0.98 + uHover * 0.38);
+    col += platinum * spec * 1.02;
     col += mix(indigo, champagne, 0.55) * fresnel * (0.68 + uHover * 0.35);
+    col += vec3(1.25, 1.02, 0.68) * scanBand * 1.45;
 
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-// 05 材质预览：与真实 05 材质实验室模式 0 一致的物理薄膜干涉二向色珍珠光学着色器
+// 05 材质展厅：巨幕物理薄膜干涉二向色珍珠光学晶核（实时响应悬停灯珠位置）
 const DICHROIC_PREVIEW_VERTEX = /* glsl */ `
   uniform float uPhase;
   uniform float uHover;
+  uniform float uPulse;
 
   varying vec3 vWorldPos;
   varying vec3 vNormalWorld;
 
-  float relief(vec3 p, float t) {
-    float w1 = sin(p.x * 3.8 + t * 0.8) * cos(p.y * 3.6 - t * 0.65);
-    float w2 = sin((p.y + p.z) * 4.4 + t * 0.9) * 0.48;
-    return (w1 + w2) * (0.022 + uHover * 0.014);
+  float relief(vec3 p, float t, float pulse) {
+    float w1 = sin(p.x * 2.4 + t * 0.72) * cos(p.y * 2.3 - t * 0.58);
+    float w2 = sin((p.y + p.z) * 2.8 + t * 0.84) * 0.48;
+    return (w1 + w2) * (0.042 + uHover * 0.02 + pulse * 0.035);
   }
 
   void main() {
-    float eps = 0.022;
+    float eps = 0.026;
     vec3 n = normalize(normal);
     vec3 upV = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     vec3 T = normalize(cross(upV, n));
     vec3 B = normalize(cross(n, T));
 
-    vec3 p0 = position + n * relief(position, uPhase);
-    vec3 pT = position + T * eps + n * relief(position + T * eps, uPhase);
-    vec3 pB = position + B * eps + n * relief(position + B * eps, uPhase);
+    vec3 p0 = position + n * relief(position, uPhase, uPulse);
+    vec3 pT = position + T * eps + n * relief(position + T * eps, uPhase, uPulse);
+    vec3 pB = position + B * eps + n * relief(position + B * eps, uPhase, uPulse);
     vec3 calcN = normalize(cross(pT - p0, pB - p0));
     if (dot(calcN, n) < 0.0) calcN = -calcN;
 
@@ -251,6 +270,8 @@ const DICHROIC_PREVIEW_VERTEX = /* glsl */ `
 const DICHROIC_PREVIEW_FRAGMENT = /* glsl */ `
   uniform float uPhase;
   uniform float uHover;
+  uniform float uPulse;
+  uniform vec3 uLightPos;
 
   varying vec3 vWorldPos;
   varying vec3 vNormalWorld;
@@ -270,45 +291,69 @@ const DICHROIC_PREVIEW_FRAGMENT = /* glsl */ `
     float ndotv = clamp(dot(N, V), 0.0, 1.0);
     float fresnel = 0.06 + 0.94 * pow(1.0 - ndotv, 2.8);
 
-    float filmPhase = (1.0 - ndotv) * 1.45 + dot(N, vec3(0.3, 0.7, 0.4)) * 0.35 + uPhase * 0.14;
+    float filmPhase = (1.0 - ndotv) * 1.48 + dot(N, vec3(0.3, 0.7, 0.4)) * 0.35 + uPhase * 0.14;
     vec3 irid = thinFilm(filmPhase);
 
     float topSoftbox = smoothstep(0.55, 0.92, R.y);
-    vec3 L1 = normalize(vec3(0.58, 0.76, 0.62));
-    float spec = pow(max(dot(N, normalize(L1 + V)), 0.0), 54.0);
+    vec3 L = normalize(uLightPos - vWorldPos);
+    float spec = pow(max(dot(N, normalize(L + V)), 0.0), 58.0);
 
-    vec3 deepCore = vec3(0.045, 0.062, 0.115);
-    vec3 col = mix(deepCore, irid * 0.85, 0.22 + fresnel * 0.78);
-    col += vec3(0.95, 0.97, 1.0) * (topSoftbox * 0.58 + spec * 1.05);
-    col += irid * fresnel * (0.48 + uHover * 0.42);
+    float ringWave = exp(-pow((length(vWorldPos.xy - vec2(1.35, 0.0)) - (1.0 - uPulse) * 2.2) * 4.5, 2.0)) * uPulse;
+
+    vec3 deepCore = vec3(0.032, 0.044, 0.088);
+    vec3 col = mix(deepCore, irid * 0.66, 0.16 + fresnel * 0.68);
+    col += vec3(0.94, 0.96, 1.0) * (topSoftbox * 0.42 + spec * 0.85);
+    col += irid * fresnel * (0.44 + uHover * 0.28);
+    col += mix(vec3(0.98, 0.86, 0.66), irid, 0.5) * ringWave * 0.65;
 
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-// 06 声音预览：中央平滑共振液态球着色器（蓝宝石 -> 香槟金 -> 紫罗兰玫红）
+// 06 声音展厅：全向无极点漏洞的平滑三维笛卡尔声波液态球着色器
 const AUDIO_ORB_VERTEX = /* glsl */ `
   uniform float uPhase;
   uniform float uHover;
+  uniform float uPulse;
 
   varying vec3 vNormalWorld;
   varying vec3 vWorldPos;
   varying float vWave;
 
+  float harmonicWave(vec3 d, float t, float pulse) {
+    float a = sin(d.x * 4.2 + t * 2.0) * cos(d.y * 4.2 - t * 1.6) * sin(d.z * 4.2 + t * 1.4);
+    float b = cos((d.x - d.z) * 3.4 - t * 1.8) * sin((d.y + d.x) * 3.1 + t * 1.3);
+    return (a * 0.62 + b * 0.38) * (0.068 + uHover * 0.026 + pulse * 0.045);
+  }
+
   void main() {
     vec3 dir = normalize(position);
-    float w = sin(dir.x * 5.0 + uPhase * 2.2) * cos(dir.y * 5.0 - uPhase * 1.8) * sin(dir.z * 4.5 + uPhase * 1.5);
-    vec3 p = position + dir * w * (0.028 + uHover * 0.016);
-    vWave = w;
-    vec4 wp = modelMatrix * vec4(p, 1.0);
+    float r = length(position);
+    float w0 = harmonicWave(dir, uPhase, uPulse);
+    vec3 p0 = dir * (r + w0);
+
+    vec3 upV = abs(dir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(upV, dir));
+    vec3 B = normalize(cross(dir, T));
+    float eps = 0.03;
+    vec3 dT = normalize(dir + T * eps);
+    vec3 dB = normalize(dir + B * eps);
+    vec3 pT = dT * (r + harmonicWave(dT, uPhase, uPulse));
+    vec3 pB = dB * (r + harmonicWave(dB, uPhase, uPulse));
+    vec3 smoothN = normalize(cross(pT - p0, pB - p0));
+    if (dot(smoothN, dir) < 0.0) smoothN = -smoothN;
+
+    vWave = w0 * 11.0;
+    vec4 wp = modelMatrix * vec4(p0, 1.0);
     vWorldPos = wp.xyz;
-    vNormalWorld = normalize(mat3(modelMatrix) * normalize(normal + dir * w * 0.35));
+    vNormalWorld = normalize(mat3(modelMatrix) * smoothN);
     gl_Position = projectionMatrix * viewMatrix * wp;
   }
 `;
 
 const AUDIO_ORB_FRAGMENT = /* glsl */ `
   uniform float uHover;
+  uniform float uPulse;
 
   varying vec3 vNormalWorld;
   varying vec3 vWorldPos;
@@ -324,15 +369,20 @@ const AUDIO_ORB_FRAGMENT = /* glsl */ `
     vec3 cGold = vec3(1.18, 0.94, 0.62);
     vec3 cRose = vec3(1.15, 0.46, 1.12);
 
-    float m = clamp(vWave * 0.8 + 0.5, 0.0, 1.0);
+    float m = clamp(vWave * 0.48 + 0.5, 0.0, 1.0);
     vec3 band = m < 0.5 ? mix(cSapphire, cGold, m * 2.0) : mix(cGold, cRose, (m - 0.5) * 2.0);
-    vec3 col = vec3(0.03, 0.045, 0.1) + band * 0.45 + band * fresnel * (0.95 + uHover * 0.45);
+    vec3 L = normalize(vec3(0.45, 0.8, 0.6));
+    float spec = pow(max(dot(N, normalize(L + V)), 0.0), 42.0);
+
+    vec3 col = vec3(0.03, 0.045, 0.1) + band * 0.44;
+    col += band * fresnel * (0.95 + uHover * 0.42 + uPulse * 0.55);
+    col += vec3(1.4, 1.32, 1.2) * spec * 0.65;
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
 /**
- * 平滑阶跃函数，用于控制雕塑随滚动的错峰显现。
+ * 平滑阶跃函数。
  */
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
@@ -340,7 +390,7 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * 确定性伪随机数，用于粒子星系雕塑的三旋臂排布。
+ * 确定性伪随机数生成器。
  */
 function seededRand(seed: number): () => number {
   let s = seed >>> 0;
@@ -353,22 +403,23 @@ function seededRand(seed: number): () => number {
 }
 
 /**
- * 01 粒子宇宙预览：三旋臂深空星云粒子场（香槟金内核 -> 铂白 -> 冰蓝）与发丝星环。
+ * 01 粒子宇宙巨幕互动展品：1400 颗三旋臂螺旋星系云 + 鼠标重力倾斜 + 点击超新星冲击波环。
  */
-function ParticleSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps) {
+function ParticleShowcase({ tier, reduced, signal }: ShowcaseVisualProps) {
   const groupRef = useRef<Group>(null);
+  const shockRingRef = useRef<Mesh>(null);
   const phaseRef = useRef(0);
   const count = GALAXY_COUNTS[tier];
 
   const geometry = useMemo(() => {
-    const rand = seededRand(10101);
+    const rand = seededRand(202601);
     const positions = new Float32Array(count * 3);
     const angles = new Float32Array(count);
     const radii = new Float32Array(count);
     const heights = new Float32Array(count);
     const sizes = new Float32Array(count);
     const colors = new Float32Array(count * 3);
-    const cGold = new Color("#F2C98A");
+    const cGold = new Color("#F4CC8E");
     const cCyan = new Color("#56C8FF");
     const cIndigo = new Color("#7B78FF");
     const temp = new Color();
@@ -376,9 +427,9 @@ function ParticleSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
     for (let i = 0; i < count; i += 1) {
       const arm = i % 3;
       const t = Math.pow(rand(), 0.72);
-      const radius = 0.08 + t * 0.62;
-      const angle = (arm * Math.PI * 2) / 3 + t * 3.6 + (rand() - 0.5) * 0.52;
-      const height = (rand() - 0.5) * (0.14 * (1 - t * 0.68));
+      const radius = 0.16 + t * 1.48;
+      const angle = (arm * Math.PI * 2) / 3 + t * 3.8 + (rand() - 0.5) * 0.56;
+      const height = (rand() - 0.5) * (0.28 * (1 - t * 0.65));
 
       positions[i * 3] = Math.cos(angle) * radius;
       positions[i * 3 + 1] = height;
@@ -387,10 +438,10 @@ function ParticleSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
       angles[i] = angle;
       radii[i] = radius;
       heights[i] = height;
-      sizes[i] = 0.5 + rand() * 0.95;
+      sizes[i] = 0.5 + rand() * 1.05;
 
-      if (t < 0.38) temp.copy(cGold).lerp(cCyan, t / 0.38);
-      else temp.copy(cCyan).lerp(cIndigo, (t - 0.38) / 0.62);
+      if (t < 0.36) temp.copy(cGold).lerp(cCyan, t / 0.36);
+      else temp.copy(cCyan).lerp(cIndigo, (t - 0.36) / 0.64);
 
       colors[i * 3] = temp.r;
       colors[i * 3 + 1] = temp.g;
@@ -415,6 +466,7 @@ function ParticleSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
         uniforms: {
           uPhase: { value: 0 },
           uHover: { value: 0 },
+          uPulse: { value: 0 },
           uPixelRatio: { value: 1 },
         },
         transparent: true,
@@ -431,39 +483,54 @@ function ParticleSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const speed = reduced ? 0.25 : 1;
-    phaseRef.current += delta * speed * (1 + hoverSignal.value * 0.9);
+    phaseRef.current += delta * speed * (1 + signal.hover * 0.75 + signal.pulse * 1.2);
 
     material.uniforms.uPhase.value = phaseRef.current;
-    material.uniforms.uHover.value = hoverSignal.value;
+    material.uniforms.uHover.value = signal.hover;
+    material.uniforms.uPulse.value = signal.pulse;
     material.uniforms.uPixelRatio.value = Math.min(state.gl.getPixelRatio(), 2);
 
     if (groupRef.current) {
-      groupRef.current.rotation.y += delta * (0.24 + hoverSignal.value * 0.48) * speed;
+      groupRef.current.rotation.y += delta * (0.2 + signal.hover * 0.35) * speed;
+      const targetX = 0.56 - signal.pointerY * 0.38;
+      const targetZ = 0.24 + signal.pointerX * 0.32;
+      groupRef.current.rotation.x += (targetX - groupRef.current.rotation.x) * (1 - Math.exp(-5 * delta));
+      groupRef.current.rotation.z += (targetZ - groupRef.current.rotation.z) * (1 - Math.exp(-5 * delta));
+    }
+    if (shockRingRef.current) {
+      const p = signal.pulse;
+      shockRingRef.current.visible = p > 0.01;
+      shockRingRef.current.scale.setScalar(0.35 + (1 - p) * 1.65);
     }
   });
 
   return (
-    <group ref={groupRef} rotation={[0.48, 0, 0.22]}>
+    <group ref={groupRef} rotation={[0.56, 0, 0.24]}>
       <points geometry={geometry} material={material} />
       <mesh>
-        <sphereGeometry args={[0.095, 24, 24]} />
-        <meshBasicMaterial color={[1.55, 1.32, 0.95]} toneMapped={false} />
+        <sphereGeometry args={[0.18, 28, 28]} />
+        <meshBasicMaterial color={[1.6, 1.36, 0.96]} toneMapped={false} />
       </mesh>
       <mesh rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.64, 0.005, 10, 72]} />
-        <meshBasicMaterial color="#E8C48E" transparent opacity={0.34} blending={AdditiveBlending} depthWrite={false} />
+        <torusGeometry args={[1.55, 0.006, 10, 96]} />
+        <meshBasicMaterial color="#E8C48E" transparent opacity={0.32} blending={AdditiveBlending} depthWrite={false} />
+      </mesh>
+      <mesh ref={shockRingRef} rotation={[Math.PI / 2, 0, 0]} visible={false}>
+        <torusGeometry args={[1.0, 0.016, 10, 72]} />
+        <meshBasicMaterial color={[1.6, 1.4, 1.0]} toneMapped={false} transparent opacity={0.75} blending={AdditiveBlending} />
       </mesh>
     </group>
   );
 }
 
 /**
- * 02 流体实验室预览：黑曜极光丝绸流体核与两道优雅倾斜液态流带，与真实全屏 GPU 流体风格 1:1 对齐。
+ * 02 流体实验室巨幕互动展品：大尺度黑曜极光丝绸流体球 + 三道倾斜液态光带，鼠标搅动液面与高光，点击激起波纹。
  */
-function FluidSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps) {
+function FluidShowcase({ tier, reduced, signal }: ShowcaseVisualProps) {
   const groupRef = useRef<Group>(null);
   const ribbonARef = useRef<Mesh>(null);
   const ribbonBRef = useRef<Mesh>(null);
+  const ribbonCRef = useRef<Mesh>(null);
   const phaseRef = useRef(0);
 
   const material = useMemo(
@@ -474,6 +541,8 @@ function FluidSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps) {
         uniforms: {
           uPhase: { value: 0 },
           uHover: { value: 0 },
+          uPulse: { value: 0 },
+          uPointer: { value: new Vector2(0, 0) },
         },
         toneMapped: false,
       }),
@@ -485,45 +554,50 @@ function FluidSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps) {
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const speed = reduced ? 0.25 : 1;
-    const rate = speed * (1 + hoverSignal.value * 0.8);
+    const rate = speed * (1 + signal.hover * 0.72 + signal.pulse * 1.1);
     phaseRef.current += delta * rate;
 
     material.uniforms.uPhase.value = phaseRef.current;
-    material.uniforms.uHover.value = hoverSignal.value;
+    material.uniforms.uHover.value = signal.hover;
+    material.uniforms.uPulse.value = signal.pulse;
+    material.uniforms.uPointer.value.set(signal.pointerX, signal.pointerY);
 
     if (groupRef.current) {
-      groupRef.current.rotation.y += delta * (0.28 + hoverSignal.value * 0.5) * speed;
+      groupRef.current.rotation.y += delta * (0.24 + signal.hover * 0.32) * speed;
+      const targetX = -signal.pointerY * 0.28;
+      groupRef.current.rotation.x += (targetX - groupRef.current.rotation.x) * (1 - Math.exp(-5 * delta));
     }
-    if (ribbonARef.current) {
-      ribbonARef.current.rotation.z += delta * 0.65 * rate;
-    }
-    if (ribbonBRef.current) {
-      ribbonBRef.current.rotation.z -= delta * 0.52 * rate;
-    }
+    if (ribbonARef.current) ribbonARef.current.rotation.z += delta * 0.58 * rate;
+    if (ribbonBRef.current) ribbonBRef.current.rotation.z -= delta * 0.44 * rate;
+    if (ribbonCRef.current) ribbonCRef.current.rotation.z += delta * 0.32 * rate;
   });
 
-  const segs = tier === "low" ? 32 : 56;
+  const segs = tier === "low" ? 48 : 88;
   return (
     <group ref={groupRef}>
       <mesh material={material}>
-        <sphereGeometry args={[0.45, segs, segs]} />
+        <sphereGeometry args={[1.08, segs, segs]} />
       </mesh>
-      <mesh ref={ribbonARef} rotation={[1.1, 0.35, 0]}>
-        <torusGeometry args={[0.6, 0.008, 12, 84, Math.PI * 1.38]} />
+      <mesh ref={ribbonARef} rotation={[1.08, 0.36, 0]}>
+        <torusGeometry args={[1.44, 0.011, 12, 112, Math.PI * 1.42]} />
         <meshBasicMaterial color={[0.25, 1.35, 1.24]} toneMapped={false} transparent opacity={0.72} />
       </mesh>
-      <mesh ref={ribbonBRef} rotation={[-0.85, -0.45, 0.6]}>
-        <torusGeometry args={[0.56, 0.006, 12, 84, Math.PI * 1.18]} />
-        <meshBasicMaterial color={[1.42, 1.16, 0.78]} toneMapped={false} transparent opacity={0.62} />
+      <mesh ref={ribbonBRef} rotation={[-0.86, -0.45, 0.6]}>
+        <torusGeometry args={[1.34, 0.008, 12, 112, Math.PI * 1.18]} />
+        <meshBasicMaterial color={[1.42, 1.16, 0.78]} toneMapped={false} transparent opacity={0.65} />
+      </mesh>
+      <mesh ref={ribbonCRef} rotation={[0.42, 0.95, -0.5]}>
+        <torusGeometry args={[1.56, 0.006, 12, 112, Math.PI * 0.95]} />
+        <meshBasicMaterial color={[0.68, 0.58, 1.55]} toneMapped={false} transparent opacity={0.48} />
       </mesh>
     </group>
   );
 }
 
 /**
- * 03 物理游乐场预览：黑曜奇点核、切面金属宝石多面体簇与极细测地线穹顶，与真实物理游乐场 1:1 对齐。
+ * 03 物理游乐场巨幕互动展品：巨型测地线穹顶、黑曜奇点核与 10 颗金属宝石多面体，实时响应鼠标斥力与点击爆发。
  */
-function PhysicsSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
+function PhysicsShowcase({ reduced, signal }: ShowcaseVisualProps) {
   const clusterRef = useRef<Group>(null);
   const domeRef = useRef<Mesh>(null);
   const bodiesRef = useRef<Array<Mesh | null>>([]);
@@ -531,12 +605,16 @@ function PhysicsSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
 
   const orbits = useMemo(
     () => [
-      { ax: 0.42, ay: 0.16, az: 0.4, freq: 1.55, phase: 0.0, size: 0.115, tone: "#1e2638" },
-      { ax: 0.38, ay: -0.3, az: 0.3, freq: 1.85, phase: 1.1, size: 0.105, tone: "#cfa86e" },
-      { ax: 0.32, ay: 0.34, az: 0.38, freq: 1.42, phase: 2.2, size: 0.11, tone: "#227a68" },
-      { ax: 0.44, ay: 0.22, az: -0.34, freq: 2.05, phase: 3.3, size: 0.095, tone: "#d6b078" },
-      { ax: -0.34, ay: 0.32, az: 0.38, freq: 1.68, phase: 4.4, size: 0.11, tone: "#252f44" },
-      { ax: 0.36, ay: -0.24, az: -0.4, freq: 1.92, phase: 5.5, size: 0.1, tone: "#207264" },
+      { ax: 0.96, ay: 0.38, az: 0.92, freq: 1.45, phase: 0.0, size: 0.23, tone: "#1e2638" },
+      { ax: 0.88, ay: -0.68, az: 0.74, freq: 1.78, phase: 0.7, size: 0.2, tone: "#cfa86e" },
+      { ax: 0.78, ay: 0.76, az: 0.86, freq: 1.38, phase: 1.4, size: 0.22, tone: "#227a68" },
+      { ax: 1.04, ay: 0.48, az: -0.78, freq: 1.92, phase: 2.1, size: 0.19, tone: "#d8b47c" },
+      { ax: -0.82, ay: 0.72, az: 0.88, freq: 1.62, phase: 2.8, size: 0.21, tone: "#252f44" },
+      { ax: 0.86, ay: -0.58, az: -0.92, freq: 1.85, phase: 3.5, size: 0.195, tone: "#207264" },
+      { ax: -0.94, ay: -0.44, az: 0.68, freq: 1.52, phase: 4.2, size: 0.185, tone: "#c99f64" },
+      { ax: 0.68, ay: 0.88, az: -0.72, freq: 1.74, phase: 4.9, size: 0.18, tone: "#29344c" },
+      { ax: -0.76, ay: -0.78, az: -0.8, freq: 1.65, phase: 5.5, size: 0.2, tone: "#24826f" },
+      { ax: 1.06, ay: -0.18, az: 0.56, freq: 1.48, phase: 6.0, size: 0.175, tone: "#e2bf88" },
     ],
     [],
   );
@@ -544,50 +622,67 @@ function PhysicsSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const speed = reduced ? 0.25 : 1;
-    phaseRef.current += delta * speed * (1 + hoverSignal.value * 0.75);
+    phaseRef.current += delta * speed * (1 + signal.hover * 0.65);
     const t = phaseRef.current;
 
     if (clusterRef.current) {
-      clusterRef.current.rotation.y += delta * (0.28 + hoverSignal.value * 0.5) * speed;
+      clusterRef.current.rotation.y += delta * (0.24 + signal.hover * 0.36) * speed;
+      const targetX = -signal.pointerY * 0.24;
+      clusterRef.current.rotation.x += (targetX - clusterRef.current.rotation.x) * (1 - Math.exp(-5 * delta));
     }
     if (domeRef.current) {
-      domeRef.current.rotation.x -= delta * 0.15 * speed;
-      domeRef.current.rotation.y -= delta * 0.12 * speed;
+      domeRef.current.rotation.x -= delta * 0.14 * speed;
+      domeRef.current.rotation.y -= delta * 0.11 * speed;
     }
+
+    const px = signal.pointerX * 1.4;
+    const py = signal.pointerY * 1.1;
+    const burst = signal.pulse * 0.68;
 
     for (let i = 0; i < orbits.length; i += 1) {
       const body = bodiesRef.current[i];
       if (!body) continue;
       const o = orbits[i];
-      const bounce = 0.78 + Math.abs(Math.sin(t * o.freq + o.phase)) * 0.32;
-      const a = t * (0.8 + i * 0.11) + o.phase;
-      body.position.set(
-        Math.cos(a) * o.ax * bounce,
-        Math.sin(a * 1.3 + o.phase) * o.ay * bounce,
-        Math.sin(a) * o.az * bounce,
-      );
-      body.rotation.x += delta * (0.95 + i * 0.15) * speed;
-      body.rotation.y += delta * (0.75 + i * 0.12) * speed;
+      const bounce = 0.82 + Math.abs(Math.sin(t * o.freq + o.phase)) * 0.28 + burst;
+      const a = t * (0.68 + i * 0.08) + o.phase;
+      let bx = Math.cos(a) * o.ax * bounce;
+      let by = Math.sin(a * 1.25 + o.phase) * o.ay * bounce;
+      const bz = Math.sin(a) * o.az * bounce;
+
+      // 实时指针磁力斥开效果：鼠标靠近宝石簇时物理弹开
+      const dx = bx - px;
+      const dy = by - py;
+      const distSq = dx * dx + dy * dy + 0.18;
+      const repel = (0.34 / distSq) * (0.4 + signal.hover * 0.8);
+      bx += dx * Math.min(repel, 0.55);
+      by += dy * Math.min(repel, 0.55);
+
+      body.position.set(bx, by, bz);
+      body.rotation.x += delta * (0.85 + i * 0.12) * speed;
+      body.rotation.y += delta * (0.68 + i * 0.1) * speed;
     }
   });
 
   return (
     <group ref={clusterRef}>
-      {/* 镜面黑曜中心奇点核 + 香槟金微光晕 */}
       <mesh>
-        <sphereGeometry args={[0.17, 32, 32]} />
+        <sphereGeometry args={[0.38, 36, 36]} />
         <meshPhysicalMaterial
           color="#101522"
           emissive="#c49452"
-          emissiveIntensity={0.45}
+          emissiveIntensity={0.48}
           metalness={0.96}
           roughness={0.08}
           clearcoat={1}
         />
       </mesh>
       <mesh rotation={[Math.PI / 2.2, 0.3, 0]}>
-        <torusGeometry args={[0.56, 0.006, 10, 72]} />
-        <meshBasicMaterial color="#E8C48E" transparent opacity={0.45} blending={AdditiveBlending} depthWrite={false} />
+        <torusGeometry args={[1.32, 0.008, 10, 96]} />
+        <meshBasicMaterial color="#E8C48E" transparent opacity={0.44} blending={AdditiveBlending} depthWrite={false} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 3.1, -0.45, 0.2]}>
+        <torusGeometry args={[1.48, 0.006, 10, 96]} />
+        <meshBasicMaterial color="#a4bcd8" transparent opacity={0.28} blending={AdditiveBlending} depthWrite={false} />
       </mesh>
       {orbits.map((o, idx) => (
         <mesh
@@ -597,29 +692,24 @@ function PhysicsSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
           }}
         >
           <icosahedronGeometry args={[o.size, 0]} />
-          <meshPhysicalMaterial
-            color={o.tone}
-            metalness={0.94}
-            roughness={0.14}
-            clearcoat={0.85}
-            flatShading
-          />
+          <meshPhysicalMaterial color={o.tone} metalness={0.94} roughness={0.14} clearcoat={0.86} flatShading />
         </mesh>
       ))}
       <mesh ref={domeRef}>
-        <icosahedronGeometry args={[0.64, 1]} />
-        <meshBasicMaterial color="#8ba2d8" wireframe transparent opacity={0.11} blending={AdditiveBlending} />
+        <icosahedronGeometry args={[1.56, 2]} />
+        <meshBasicMaterial color="#8ba2d8" wireframe transparent opacity={0.1} blending={AdditiveBlending} />
       </mesh>
     </group>
   );
 }
 
 /**
- * 04 几何生成器预览：黑曜深空 × 熔融香槟金 CNC 槽纹 (2,3) 超维环面结与瑞士游标细金弧，1:1 复刻新版几何舱。
+ * 04 几何生成器巨幕互动展品：黑曜 × 熔融香槟金 CNC 槽纹 (2,3) 超维环面结 + 双瑞士游标细金弧，点击触发全息金光扫描。
  */
-function GeometrySculpture({ tier, reduced, hoverSignal }: SculptureVisualProps) {
+function GeometryShowcase({ tier, reduced, signal }: ShowcaseVisualProps) {
   const knotRef = useRef<Mesh>(null);
-  const caliperRef = useRef<Mesh>(null);
+  const caliperARef = useRef<Mesh>(null);
+  const caliperBRef = useRef<Mesh>(null);
   const phaseRef = useRef(0);
 
   const material = useMemo(
@@ -630,6 +720,7 @@ function GeometrySculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
         uniforms: {
           uPhase: { value: 0 },
           uHover: { value: 0 },
+          uPulse: { value: 0 },
         },
         toneMapped: false,
       }),
@@ -640,42 +731,51 @@ function GeometrySculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
 
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
-    const speed = (reduced ? 0.25 : 1) * (1 + hoverSignal.value * 0.85);
+    const speed = (reduced ? 0.25 : 1) * (1 + signal.hover * 0.65);
     phaseRef.current += delta * speed;
 
     material.uniforms.uPhase.value = phaseRef.current;
-    material.uniforms.uHover.value = hoverSignal.value;
+    material.uniforms.uHover.value = signal.hover;
+    material.uniforms.uPulse.value = signal.pulse;
 
     if (knotRef.current) {
-      knotRef.current.rotation.y += delta * 0.42 * speed;
-      knotRef.current.rotation.x += delta * 0.22 * speed;
+      knotRef.current.rotation.y += delta * 0.34 * speed;
+      const targetX = 0.24 - signal.pointerY * 0.42;
+      const targetZ = signal.pointerX * 0.35;
+      knotRef.current.rotation.x += (targetX - knotRef.current.rotation.x) * (1 - Math.exp(-5 * delta));
+      knotRef.current.rotation.z += (targetZ - knotRef.current.rotation.z) * (1 - Math.exp(-5 * delta));
     }
-    if (caliperRef.current) {
-      caliperRef.current.rotation.z -= delta * 0.28 * speed;
-    }
+    if (caliperARef.current) caliperARef.current.rotation.z -= delta * 0.24 * speed;
+    if (caliperBRef.current) caliperBRef.current.rotation.z += delta * 0.18 * speed;
   });
 
   const low = tier === "low";
   return (
     <group>
       <mesh ref={knotRef} material={material}>
-        <torusKnotGeometry args={[0.34, 0.068, low ? 72 : 128, low ? 14 : 24, 2, 3]} />
+        <torusKnotGeometry args={[0.84, 0.155, low ? 112 : 200, low ? 18 : 36, 2, 3]} />
       </mesh>
-      <mesh ref={caliperRef} rotation={[1.22, 0.28, 0]}>
-        <torusGeometry args={[0.62, 0.006, 10, 84, Math.PI * 1.65]} />
+      <mesh ref={caliperARef} rotation={[1.22, 0.28, 0]}>
+        <torusGeometry args={[1.52, 0.008, 10, 112, Math.PI * 1.65]} />
         <meshBasicMaterial color="#E8C48E" transparent opacity={0.55} blending={AdditiveBlending} depthWrite={false} />
+      </mesh>
+      <mesh ref={caliperBRef} rotation={[-0.92, -0.35, 0.4]}>
+        <torusGeometry args={[1.68, 0.006, 10, 112, Math.PI * 1.3]} />
+        <meshBasicMaterial color="#9bb2d8" transparent opacity={0.34} blending={AdditiveBlending} depthWrite={false} />
       </mesh>
     </group>
   );
 }
 
 /**
- * 05 材质实验室预览：高细分平滑二向色薄膜干涉光学晶核 + 两枚带细环的校准参考珠，1:1 复刻新版材质暗房。
+ * 05 材质实验室巨幕互动展品：高细分二向色光学珍珠主球 + 两枚绕行校准珠 + 随鼠标实时滑行的主光源珠。
  */
-function MaterialSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps) {
+function MaterialShowcase({ tier, reduced, signal }: ShowcaseVisualProps) {
   const coreRef = useRef<Mesh>(null);
   const orbiterRef = useRef<Group>(null);
+  const lightNodeRef = useRef<Group>(null);
   const phaseRef = useRef(0);
+  const lightWorldRef = useRef(new Vector3(2.4, 0.8, 1.8));
 
   const material = useMemo(
     () =>
@@ -685,6 +785,8 @@ function MaterialSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
         uniforms: {
           uPhase: { value: 0 },
           uHover: { value: 0 },
+          uPulse: { value: 0 },
+          uLightPos: { value: new Vector3(2.4, 0.8, 1.8) },
         },
         toneMapped: false,
       }),
@@ -696,43 +798,68 @@ function MaterialSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const baseSpeed = reduced ? 0.25 : 1;
-    const speed = baseSpeed * (1 + hoverSignal.value * 0.8);
-    phaseRef.current += delta * baseSpeed * (1 + hoverSignal.value * 0.55);
+    const speed = baseSpeed * (1 + signal.hover * 0.6);
+    phaseRef.current += delta * baseSpeed * (1 + signal.hover * 0.45);
+
+    // 随鼠标牵引绕球面滑行的实时棚拍主灯珠
+    const theta = Math.PI * 0.35 + signal.pointerX * 1.35 + Math.sin(phaseRef.current * 0.4) * 0.2;
+    const phi = 0.24 + signal.pointerY * 0.68;
+    const r = 1.62;
+    const lx = Math.cos(theta) * Math.cos(phi) * r;
+    const ly = Math.sin(phi) * r;
+    const lz = Math.sin(theta) * Math.cos(phi) * r;
+
+    if (lightNodeRef.current) {
+      lightNodeRef.current.position.set(lx, ly, lz);
+      lightNodeRef.current.getWorldPosition(lightWorldRef.current);
+    }
 
     material.uniforms.uPhase.value = phaseRef.current;
-    material.uniforms.uHover.value = hoverSignal.value;
+    material.uniforms.uHover.value = signal.hover;
+    material.uniforms.uPulse.value = signal.pulse;
+    material.uniforms.uLightPos.value.copy(lightWorldRef.current);
 
     if (coreRef.current) {
-      coreRef.current.rotation.y += delta * 0.35 * speed;
+      coreRef.current.rotation.y += delta * 0.28 * speed;
     }
     if (orbiterRef.current) {
-      orbiterRef.current.rotation.y -= delta * 0.65 * speed;
-      orbiterRef.current.rotation.z = Math.sin(phaseRef.current * 0.6) * 0.14;
+      orbiterRef.current.rotation.y -= delta * 0.52 * speed;
+      orbiterRef.current.rotation.z = Math.sin(phaseRef.current * 0.55) * 0.14;
     }
   });
 
-  const segs = tier === "low" ? 32 : 56;
+  const segs = tier === "low" ? 48 : 88;
   return (
     <group>
       <mesh ref={coreRef} material={material}>
-        <sphereGeometry args={[0.42, segs, segs]} />
+        <sphereGeometry args={[1.02, segs, segs]} />
       </mesh>
+      <group ref={lightNodeRef}>
+        <mesh>
+          <sphereGeometry args={[0.055, 18, 18]} />
+          <meshBasicMaterial color={[1.75, 1.65, 1.4]} toneMapped={false} />
+        </mesh>
+        <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.13, 0.006, 8, 36]} />
+          <meshBasicMaterial color="#E8C48E" toneMapped={false} />
+        </mesh>
+      </group>
       <group ref={orbiterRef}>
-        <group position={[0.6, 0.14, 0]}>
+        <group position={[1.45, 0.36, 0.15]}>
           <mesh material={material}>
-            <sphereGeometry args={[0.075, 24, 24]} />
+            <sphereGeometry args={[0.18, 28, 28]} />
           </mesh>
           <mesh rotation={[Math.PI / 2.2, 0.3, 0]}>
-            <torusGeometry args={[0.115, 0.005, 8, 36]} />
+            <torusGeometry args={[0.27, 0.008, 8, 48]} />
             <meshBasicMaterial color="#E8C48E" toneMapped={false} />
           </mesh>
         </group>
-        <group position={[-0.56, -0.18, 0.22]}>
+        <group position={[-1.36, -0.44, 0.48]}>
           <mesh material={material}>
-            <sphereGeometry args={[0.058, 24, 24]} />
+            <sphereGeometry args={[0.135, 28, 28]} />
           </mesh>
           <mesh rotation={[Math.PI / 2.1, -0.4, 0]}>
-            <torusGeometry args={[0.09, 0.004, 8, 36]} />
+            <torusGeometry args={[0.21, 0.006, 8, 48]} />
             <meshBasicMaterial color="#C8DEFF" toneMapped={false} />
           </mesh>
         </group>
@@ -742,13 +869,14 @@ function MaterialSculpture({ tier, reduced, hoverSignal }: SculptureVisualProps)
 }
 
 /**
- * 06 声音空间预览：平滑声波液态共振球 + 28 根纤细建筑级香槟金/蓝宝石/玫紫环形晶刃 + 三道发丝谐振细环。
+ * 06 声音空间巨幕互动展品：无极点漏洞平滑声波共振球 + 36 根纤细声学晶刃 + 三道发丝谐振光环，鼠标激起环形音浪。
  */
-function AudioSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
+function AudioShowcase({ reduced, signal }: ShowcaseVisualProps) {
   const barsRef = useRef<InstancedMesh>(null);
   const groupRef = useRef<Group>(null);
   const phaseRef = useRef(0);
   const dummy = useMemo(() => new Object3D(), []);
+  const BAR_COUNT = 36;
 
   const orbMaterial = useMemo(
     () =>
@@ -758,6 +886,7 @@ function AudioSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
         uniforms: {
           uPhase: { value: 0 },
           uHover: { value: 0 },
+          uPulse: { value: 0 },
         },
         toneMapped: false,
       }),
@@ -773,9 +902,8 @@ function AudioSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
     const cGold = new Color("#e8c48e");
     const cRose = new Color("#d878e2");
     const temp = new Color();
-    const count = 28;
-    for (let i = 0; i < count; i += 1) {
-      const t = i / (count - 1);
+    for (let i = 0; i < BAR_COUNT; i += 1) {
+      const t = i / (BAR_COUNT - 1);
       if (t < 0.5) temp.copy(cSapphire).lerp(cGold, t * 2);
       else temp.copy(cGold).lerp(cRose, (t - 0.5) * 2);
       inst.setColorAt(i, temp);
@@ -786,26 +914,34 @@ function AudioSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const speed = reduced ? 0.25 : 1;
-    phaseRef.current += delta * speed * (1 + hoverSignal.value * 0.68);
+    phaseRef.current += delta * speed * (1 + signal.hover * 0.55);
     const t = phaseRef.current;
 
     orbMaterial.uniforms.uPhase.value = t;
-    orbMaterial.uniforms.uHover.value = hoverSignal.value;
+    orbMaterial.uniforms.uHover.value = signal.hover;
+    orbMaterial.uniforms.uPulse.value = signal.pulse;
 
     if (groupRef.current) {
-      groupRef.current.rotation.y += delta * (0.3 + hoverSignal.value * 0.52) * speed;
+      groupRef.current.rotation.y += delta * (0.24 + signal.hover * 0.35) * speed;
+      const targetX = 0.42 - signal.pointerY * 0.25;
+      groupRef.current.rotation.x += (targetX - groupRef.current.rotation.x) * (1 - Math.exp(-5 * delta));
     }
 
     const inst = barsRef.current;
     if (inst) {
-      const count = 28;
-      for (let i = 0; i < count; i += 1) {
-        const angle = (i / count) * Math.PI * 2;
-        const h = 0.1 + (0.5 + 0.5 * Math.sin(t * 3.2 + i * 0.72)) * (0.32 + hoverSignal.value * 0.18);
-        const r = 0.48;
-        dummy.position.set(Math.cos(angle) * r, -0.18 + h * 0.5, Math.sin(angle) * r);
+      const ptrAngle = Math.atan2(signal.pointerY, signal.pointerX);
+      for (let i = 0; i < BAR_COUNT; i += 1) {
+        const angle = (i / BAR_COUNT) * Math.PI * 2;
+        const angularFocus = Math.pow(0.5 + 0.5 * Math.cos(angle - ptrAngle), 3.0) * (0.35 + signal.hover * 0.65);
+        const h =
+          0.24 +
+          (0.5 + 0.5 * Math.sin(t * 3.1 + i * 0.55)) * 0.58 +
+          angularFocus * 0.52 +
+          signal.pulse * 0.65;
+        const r = 1.24;
+        dummy.position.set(Math.cos(angle) * r, -0.45 + h * 0.5, Math.sin(angle) * r);
         dummy.rotation.set(0, -angle, 0);
-        dummy.scale.set(0.022, h, 0.032);
+        dummy.scale.set(0.046, h, 0.068);
         dummy.updateMatrix();
         inst.setMatrixAt(i, dummy.matrix);
       }
@@ -814,19 +950,23 @@ function AudioSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
   });
 
   return (
-    <group ref={groupRef} rotation={[0.38, 0, -0.1]}>
-      <mesh material={orbMaterial} position={[0, 0.04, 0]}>
-        <sphereGeometry args={[0.24, 36, 36]} />
+    <group ref={groupRef} rotation={[0.42, 0, -0.1]}>
+      <mesh material={orbMaterial} position={[0, 0.08, 0]}>
+        <sphereGeometry args={[0.62, 64, 64]} />
       </mesh>
-      <mesh position={[0, 0.04, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.33, 0.004, 8, 64]} />
-        <meshBasicMaterial color={[1.55, 1.32, 0.92]} toneMapped={false} transparent opacity={0.76} />
+      <mesh position={[0, 0.08, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.84, 0.007, 10, 96]} />
+        <meshBasicMaterial color={[1.55, 1.32, 0.92]} toneMapped={false} transparent opacity={0.78} />
       </mesh>
-      <mesh position={[0, 0.04, 0]} rotation={[0.5, Math.PI / 3, 0]}>
-        <torusGeometry args={[0.37, 0.0035, 8, 64]} />
-        <meshBasicMaterial color={[1.18, 1.3, 1.7]} toneMapped={false} transparent opacity={0.56} />
+      <mesh position={[0, 0.08, 0]} rotation={[0.5, Math.PI / 3, 0]}>
+        <torusGeometry args={[0.96, 0.0055, 10, 96]} />
+        <meshBasicMaterial color={[1.18, 1.3, 1.7]} toneMapped={false} transparent opacity={0.58} />
       </mesh>
-      <instancedMesh ref={barsRef} args={[undefined, undefined, 28]}>
+      <mesh position={[0, 0.08, 0]} rotation={[-0.58, -Math.PI / 4, 0.2]}>
+        <torusGeometry args={[1.08, 0.0045, 10, 96]} />
+        <meshBasicMaterial color={[1.52, 0.78, 1.48]} toneMapped={false} transparent opacity={0.42} />
+      </mesh>
+      <instancedMesh ref={barsRef} args={[undefined, undefined, BAR_COUNT]}>
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
@@ -835,50 +975,51 @@ function AudioSculpture({ reduced, hoverSignal }: SculptureVisualProps) {
 }
 
 /**
- * 按实验室编号分发对应的三维微缩雕塑。
+ * 按实验室编号分发对应的巨幕可交互三维展品。
  */
-function renderSculptureVisual(labId: LabId, props: SculptureVisualProps) {
+function renderShowcaseVisual(labId: LabId, props: ShowcaseVisualProps) {
   switch (labId) {
     case "particle":
-      return <ParticleSculpture {...props} />;
+      return <ParticleShowcase {...props} />;
     case "fluid":
-      return <FluidSculpture {...props} />;
+      return <FluidShowcase {...props} />;
     case "physics":
-      return <PhysicsSculpture {...props} />;
+      return <PhysicsShowcase {...props} />;
     case "geometry":
-      return <GeometrySculpture {...props} />;
+      return <GeometryShowcase {...props} />;
     case "material":
-      return <MaterialSculpture {...props} />;
+      return <MaterialShowcase {...props} />;
     case "audio":
-      return <AudioSculpture {...props} />;
+      return <AudioShowcase {...props} />;
   }
 }
 
-type SculpturePodProps = {
+type ChapterPodProps = {
   lab: LabDefinition;
-  index: number;
+  chapterIndex: number; // 1..6
   tier: QualityTier;
   reduced: boolean;
 };
 
 /**
- * 单个实验室雕塑基座：严格在探索通道进入后再显现，位置自适应中央走廊，避免遮挡左右展签文字。
+ * 单个全屏展厅的三维巨幕展品舞台：
+ * - 仅在当前滚动距离自身章节 < 1.18 屏时显现，最多同时渲染 2 座巨幕展品，确保高帧率；
+ * - 居于视口右侧黄金视觉焦点，支持悬停互动、单击爆发专属物理/光学反馈、双击直达完整实验室。
  */
-function SculpturePod({ lab, index, tier, reduced }: SculpturePodProps) {
+function ChapterPod({ lab, chapterIndex, tier, reduced }: ChapterPodProps) {
   const { size } = useThree();
   const podRef = useRef<Group>(null);
   const haloRef = useRef<Mesh>(null);
-  const hoverSignalRef = useRef<HoverSignal>({ value: 0 });
-  const smoothScrollRef = useRef(0);
-
-  const col = index % 2;
-  const row = Math.floor(index / 2);
+  const smoothChapterRef = useRef(0);
+  const signalRef = useRef<ChapterSignal>({ hover: 0, pulse: 0, pointerX: 0, pointerY: 0 });
+  const localHoveredRef = useRef(false);
 
   /**
-   * 3D 雕塑悬停：同步写入全局 hoveredLab。
+   * 悬停巨幕展品：同步全局 hoveredLab 并静默预加载目标实验舱。
    */
   const handleOver = (event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation();
+    localHoveredRef.current = true;
     const store = useNexusStore.getState();
     if (store.hoveredLab !== lab.id) {
       store.setHoveredLab(lab.id);
@@ -889,10 +1030,11 @@ function SculpturePod({ lab, index, tier, reduced }: SculpturePodProps) {
   };
 
   /**
-   * 3D 雕塑移出：仅当自身仍为悬停目标时清空全局 hoveredLab。
+   * 离开巨幕展品。
    */
   const handleOut = (event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation();
+    localHoveredRef.current = false;
     const store = useNexusStore.getState();
     if (store.hoveredLab === lab.id) {
       store.setHoveredLab(null);
@@ -901,9 +1043,18 @@ function SculpturePod({ lab, index, tier, reduced }: SculpturePodProps) {
   };
 
   /**
-   * 3D 雕塑点击：通过统一空间跃迁调度进入对应实验室。
+   * 单击巨幕展品：在首页展厅原地激发交互脉冲与音效，让用户可以现场“玩”每个展品。
    */
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
+    event.stopPropagation();
+    signalRef.current.pulse = 1;
+    playTick("high");
+  };
+
+  /**
+   * 双击巨幕展品：直接空间跃迁步入完整实验室。
+   */
+  const handleDoubleClick = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
     document.body.style.cursor = "";
     enterLab(lab.id);
@@ -911,72 +1062,73 @@ function SculpturePod({ lab, index, tier, reduced }: SculpturePodProps) {
 
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
-    const damp = 1 - Math.exp(-7.5 * delta);
-    smoothScrollRef.current += (worldScroll.progress - smoothScrollRef.current) * damp;
+    const damp = 1 - Math.exp(-7.2 * delta);
+    smoothChapterRef.current += (worldScroll.chapter - smoothChapterRef.current) * damp;
 
-    const revealStart = 0.44 + index * 0.04;
-    const revealEnd = 0.82 + index * 0.035;
-    const reveal = smoothstep(revealStart, revealEnd, smoothScrollRef.current);
-
-    const isHovered = useNexusStore.getState().hoveredLab === lab.id;
-    const targetHover = isHovered && reveal > 0.35 ? 1 : 0;
-    hoverSignalRef.current.value += (targetHover - hoverSignalRef.current.value) * damp;
-    const h = hoverSignalRef.current.value;
+    // d = 0 表示精准停在当前实验舱展厅屏；d < 0 表示即将从下方升起；d > 0 表示正向上方远去
+    const d = smoothChapterRef.current - chapterIndex;
+    const absD = Math.abs(d);
+    const visible = absD < 1.16;
 
     if (podRef.current) {
-      const compactStack = size.width < 860;
-      const visible = reveal > 0.02 && !compactStack;
       podRef.current.visible = visible;
-      if (visible) {
-        const narrowDesktop = size.width < 1180;
-        const xSpread = narrowDesktop ? 0.54 : 0.88;
-        const baseX = (col === 0 ? -1 : 1) * xSpread;
-        const rowOffsets = [0.78, -0.44, -1.66] as const;
-        const baseY = rowOffsets[row] + (col === 0 ? 0.08 : -0.1);
-        const depthArc = row === 1 ? -0.65 : -1.18;
-        const baseZ = depthArc + (col === 0 ? 0.06 : -0.06);
+    }
+    if (!visible) return;
 
-        const floatOffset =
-          Math.sin(state.clock.elapsedTime * (reduced ? 0.3 : 1.0) + index * 1.15) * (reduced ? 0.015 : 0.055);
-        const riseOffset = (1 - reveal) * -1.9;
-        const baseScale = narrowDesktop ? 0.58 : 0.72;
+    const focus = smoothstep(1.12, 0.0, absD);
+    const isHovered = localHoveredRef.current || useNexusStore.getState().hoveredLab === lab.id;
+    const targetHover = isHovered && focus > 0.35 ? 1 : 0;
 
-        podRef.current.position.set(
-          baseX * (1 - h * 0.1),
-          baseY + riseOffset + floatOffset + h * 0.09,
-          baseZ + h * 0.85,
-        );
-        const scale = reveal * (baseScale + h * 0.22);
-        podRef.current.scale.setScalar(Math.max(0.001, scale));
-      }
+    const sig = signalRef.current;
+    sig.hover += (targetHover - sig.hover) * damp;
+    sig.pulse = Math.max(0, sig.pulse - delta * 1.05);
+    sig.pointerX += (state.pointer.x - sig.pointerX) * (1 - Math.exp(-6.5 * delta));
+    sig.pointerY += (state.pointer.y - sig.pointerY) * (1 - Math.exp(-6.5 * delta));
+
+    if (podRef.current) {
+      const compact = size.width < 900;
+      const baseX = compact ? 0 : size.width < 1200 ? 1.18 : 1.48;
+      const floatY = Math.sin(state.clock.elapsedTime * (reduced ? 0.3 : 0.95) + chapterIndex) * (reduced ? 0.02 : 0.08);
+      const yOffset = d * 5.2 + floatY + (compact ? 0.55 : 0.02);
+      const zOffset = -4.6 * (1 - focus) + sig.hover * 0.28;
+      const scale = (compact ? 0.72 : 0.96) * (0.48 + 0.52 * focus) * (1 + sig.hover * 0.045);
+
+      podRef.current.position.set(baseX, yOffset, zOffset);
+      podRef.current.scale.setScalar(Math.max(0.001, scale));
     }
 
     if (haloRef.current) {
-      haloRef.current.scale.setScalar(1 + h * 0.22);
-      haloRef.current.rotation.z += delta * (0.28 + h * 0.8) * (reduced ? 0.25 : 1);
+      haloRef.current.scale.setScalar(1 + sig.hover * 0.12 + sig.pulse * 0.16);
+      haloRef.current.rotation.z += delta * (0.24 + sig.hover * 0.65) * (reduced ? 0.25 : 1);
     }
   });
 
   return (
     <group ref={podRef} visible={false}>
-      <mesh onPointerOver={handleOver} onPointerOut={handleOut} onClick={handleClick}>
-        <sphereGeometry args={[0.78, 16, 16]} />
+      {/* 大尺寸透明点击与悬停交互球，覆盖整个巨幕雕塑区域 */}
+      <mesh
+        onPointerOver={handleOver}
+        onPointerOut={handleOut}
+        onClick={handleClick}
+        onDoubleClick={handleDoubleClick}
+      >
+        <sphereGeometry args={[1.72, 18, 18]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {renderSculptureVisual(lab.id, {
+      {renderShowcaseVisual(lab.id, {
         tier,
         reduced,
-        hoverSignal: hoverSignalRef.current,
+        signal: signalRef.current,
       })}
 
-      {/* 极克制的发丝级香槟金/铂银展台光环，与整体黑曜美学统一 */}
-      <mesh ref={haloRef} position={[0, -0.68, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.48, 0.0055, 10, 64]} />
+      {/* 极简香槟金/铂银全息地台环 */}
+      <mesh ref={haloRef} position={[0, -1.68, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[1.18, 0.006, 10, 96]} />
         <meshBasicMaterial
-          color={index % 2 === 0 ? "#E8C48E" : "#B8CBE6"}
+          color={chapterIndex % 2 === 1 ? "#E8C48E" : "#B8CBE6"}
           transparent
-          opacity={0.3}
+          opacity={0.28}
           blending={AdditiveBlending}
           depthWrite={false}
           toneMapped={false}
@@ -987,7 +1139,7 @@ function SculpturePod({ lab, index, tier, reduced }: SculpturePodProps) {
 }
 
 /**
- * 六大实验室空间三维雕塑阵列：1:1 微缩呈现升级后的六大真实实验舱，与左右展签严格对齐且互不遮挡。
+ * 六大实验室「一屏一舱」巨幕互动三维雕塑舞台阵列。
  */
 export function DiscoverySculptures() {
   const tier = useNexusStore((state) => state.resolvedTier);
@@ -1003,7 +1155,7 @@ export function DiscoverySculptures() {
   return (
     <group>
       {LAB_LIST.map((lab, index) => (
-        <SculpturePod key={lab.id} lab={lab} index={index} tier={tier} reduced={reduced} />
+        <ChapterPod key={lab.id} lab={lab} chapterIndex={index + 1} tier={tier} reduced={reduced} />
       ))}
     </group>
   );

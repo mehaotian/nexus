@@ -25,26 +25,28 @@ function WorldCameraRig() {
 
     const delta = Math.min(rawDelta, 0.05);
     const damp = 1 - Math.exp(-5.5 * delta);
-    smoothScrollRef.current += (worldScroll.progress - smoothScrollRef.current) * damp;
-    const p = smoothScrollRef.current;
+    smoothScrollRef.current += (worldScroll.chapter - smoothScrollRef.current) * damp;
+    const ch = smoothScrollRef.current;
+    const inChapters = Math.min(1, ch);
 
     const parallax = reduced ? 0.12 : 1;
     const pointerX = state.pointer.x * parallax;
     const pointerY = state.pointer.y * parallax;
 
-    // 从首屏奇点观察位 [0, 0.1, 7.6] 丝滑推进/微俯仰至探索通道弧阵视角
-    const arcBoost = Math.sin(p * Math.PI) * 0.32;
+    // 电影级星际长廊机位：每跨过一个实验舱产生细腻的航向微倾与深空景深呼吸，同时保证当前巨幕展品稳居焦点
+    const swayX = Math.sin(ch * 1.15) * 0.24 * inChapters;
+    const breatheZ = Math.sin(ch * Math.PI) * 0.26;
     targetPosRef.current.set(
-      pointerX * (0.42 + p * 0.16),
-      0.1 - p * 0.36 + pointerY * 0.26,
-      7.6 - p * 0.62 + arcBoost,
+      swayX + pointerX * 0.42,
+      0.1 + pointerY * 0.24,
+      7.6 - inChapters * 0.45 + breatheZ,
     );
     state.camera.position.lerp(targetPosRef.current, damp);
 
     lookTargetRef.current.set(
-      pointerX * 0.18,
-      0.1 - p * 0.38 + pointerY * 0.12,
-      -p * 1.15,
+      swayX * 0.35 + pointerX * 0.16,
+      0.06 + pointerY * 0.1,
+      0,
     );
     currentLookRef.current.lerp(lookTargetRef.current, damp);
     state.camera.lookAt(currentLookRef.current);

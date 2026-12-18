@@ -50,32 +50,48 @@ varying vec3 vWorldPos;
 varying float vDisplacement;
 varying float vCrest;
 
+  // 全向平滑三维笛卡尔球面谐波驻波（完全消除极坐标 atan 在南北极产生的撕裂漏洞与经线接缝）
+  float evalStanding(vec3 d, float orderA, float orderB, float t, float detail) {
+    float a1 = sin(d.x * orderA + t * 1.9) * cos(d.y * orderA - t * 1.55) * sin(d.z * orderA + t * 1.35);
+    float a2 = cos((d.x - d.z) * (orderA * 0.85) - t * 1.7) * sin((d.y + d.x) * (orderA * 0.78) + t * 1.4);
+    float standingA = a1 * 0.65 + a2 * 0.45;
+    float standingB = sin((d.x * 4.8 + d.y * 3.9 - d.z * 4.4) * (1.0 + detail * 0.72) + t * 2.65)
+                    * cos((d.y * 4.2 - d.x * 3.6 + d.z * 3.8) * (1.0 + detail * 0.55) - t * 2.1);
+    return standingA * (0.042 + uMid * 0.14) + standingB * (0.018 + uHigh * 0.085);
+  }
+
 void main() {
   float motionScale = mix(1.0, 0.28, uReduced);
   vec3 dir = normalize(position);
 
-  // 球面谐波驻波：低频主导整体呼吸，中高频驱动多阶球面驻波涟漪
-  float theta = acos(clamp(dir.y, -1.0, 1.0));
-  float phi = atan(dir.z, dir.x);
+  float orderA = 3.2 + floor(uDetail * 3.5) + uMode * 0.85;
+  float orderB = 5.0 + floor(uDetail * 4.0);
 
-  float orderA = 3.0 + floor(uDetail * 4.0) + uMode;
-  float orderB = 5.0 + floor(uDetail * 5.0);
+  float amp = (0.55 + uIntensity * 0.62) * motionScale;
+  float ripple = evalStanding(dir, orderA, orderB, uTime, uDetail);
+  float bassBreath = 1.0 + uBass * (0.16 + uIntensity * 0.13) * motionScale + uShock * 0.12 * motionScale;
+  float radialDisp = ripple * amp;
 
-  float standingA = sin(theta * orderA - uTime * 2.2) * cos(phi * (orderA - 1.0) + uTime * 1.6);
-  float standingB = sin((dir.x * 5.5 + dir.y * 4.2 - dir.z * 5.0) * (1.0 + uDetail * 0.9) + uTime * 3.1);
-  float ripple = standingA * (0.045 + uMid * 0.17) + standingB * (0.02 + uHigh * 0.11);
+  vec3 displaced = position * bassBreath + dir * radialDisp;
 
-  float bassBreath = 1.0 + uBass * (0.18 + uIntensity * 0.14) * motionScale + uShock * 0.16 * motionScale;
-  float radialDisp = ripple * (0.55 + uIntensity * 0.65) * motionScale;
-
-  vec3 displaced = position * bassBreath + normal * radialDisp;
+  // 正交切空间数值差分重构丝滑法线，保证南北极与全表面高光连续无折痕
+  vec3 upV = abs(dir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 T = normalize(cross(upV, dir));
+  vec3 B = normalize(cross(dir, T));
+  float eps = 0.032;
+  vec3 dT = normalize(dir + T * eps);
+  vec3 dB = normalize(dir + B * eps);
+  vec3 pT = dT * (length(position) * bassBreath + evalStanding(dT, orderA, orderB, uTime, uDetail) * amp);
+  vec3 pB = dB * (length(position) * bassBreath + evalStanding(dB, orderA, orderB, uTime, uDetail) * amp);
+  vec3 smoothN = normalize(cross(pT - displaced, pB - displaced));
+  if (dot(smoothN, dir) < 0.0) smoothN = -smoothN;
 
   vDisplacement = radialDisp;
-  vCrest = clamp(abs(standingA) * 0.65 + abs(standingB) * 0.45, 0.0, 1.4);
+  vCrest = clamp(abs(ripple) * 9.5, 0.0, 1.35);
 
   vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
   vWorldPos = worldPos.xyz;
-  vNormalDir = normalize(mat3(modelMatrix) * normalize(normal + dir * (standingA * 0.35 + standingB * 0.22)));
+  vNormalDir = normalize(mat3(modelMatrix) * smoothN);
 
   gl_Position = projectionMatrix * viewMatrix * worldPos;
 }
@@ -117,9 +133,9 @@ void main() {
   float crestLine = smoothstep(0.72, 1.18, vCrest + uMid * 0.32);
   vec3 rimColor = mix(uColorMid, uColorHigh, 0.45 + 0.35 * sin(uTime * 1.4 + vWorldPos.y * 2.5));
   vec3 emissive =
-    rimColor * fresnel * (1.05 + uIntensity * 0.95 + uBass * 0.65 + uShock * 1.4)
-    + bandColor * crestLine * (0.55 + uHigh * 0.75)
-    + vec3(1.65, 1.54, 1.42) * (spec * 0.72 + uShock * fresnel * 0.95);
+    rimColor * fresnel * (0.95 + uIntensity * 0.85 + uBass * 0.55 + uShock * 0.72)
+    + bandColor * crestLine * (0.5 + uHigh * 0.65)
+    + vec3(1.55, 1.46, 1.35) * (spec * 0.68 + uShock * fresnel * 0.48);
 
   vec3 finalColor = core + emissive;
   gl_FragColor = vec4(finalColor, 1.0);

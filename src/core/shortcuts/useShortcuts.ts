@@ -128,11 +128,11 @@ export function exitToWorld(): void {
 export function goToLabsHall(): void {
   const state = useNexusStore.getState();
   const scrollToDiscovery = (behavior: ScrollBehavior) => {
-    const el = document.getElementById("discovery");
+    const el = document.getElementById("chapter-particle") ?? document.getElementById("discovery");
     if (el) {
       el.scrollIntoView({ behavior, block: "start" });
     } else {
-      window.scrollTo({ top: document.documentElement.scrollHeight, behavior });
+      window.scrollTo({ top: window.innerHeight, behavior });
     }
   };
 
